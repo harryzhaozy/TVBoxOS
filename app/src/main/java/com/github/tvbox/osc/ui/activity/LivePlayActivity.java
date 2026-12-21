@@ -13,6 +13,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.CountDownTimer;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.view.Gravity;
@@ -170,6 +171,8 @@ public class LivePlayActivity extends BaseActivity {
     private int currentLiveChannelIndex = -1;
     private int currentLiveLookBackIndex = -1;
     private int currentLiveChangeSourceTimes = 0;
+    private int liveTuneRequestId = 0;
+    private long liveTuneSwitchStartMs = 0L;
     private boolean allowLiveSwitchPlayer = true;
     private LiveChannelItem currentLiveChannelItem = null;
     private String pendingLiveRefreshChannelName = null;
@@ -1838,18 +1841,46 @@ public class LivePlayActivity extends BaseActivity {
                 hideSwitchChannelSnapshot();
             }
             String liveUrl = currentLiveChannelItem.getUrl();
+            liveTuneRequestId++;
+            liveTuneSwitchStartMs = SystemClock.elapsedRealtime();
+            LOG.i("LiveTuneDiag activity event=switch_start requestId=" + liveTuneRequestId
+                    + " channel=" + safeLiveTuneChannelName(currentLiveChannelItem.getChannelName())
+                    + " playerType=" + currentLivePlayerTypeForDiag()
+                    + " reuse=" + reusePlayer + " changeSource=" + changeSource);
             if (reusePlayer) {
                 mVideoView.setUrl(liveUrl, liveChannelHeader());
+                LOG.i("LiveTuneDiag activity event=url_set requestId=" + liveTuneRequestId
+                        + " elapsedMs=" + liveTuneElapsedMs());
                 mVideoView.replay(true);
+                LOG.i("LiveTuneDiag activity event=replay_called requestId=" + liveTuneRequestId
+                        + " elapsedMs=" + liveTuneElapsedMs());
             } else {
                 mVideoView.release();
                 mVideoView.setUrl(liveUrl,liveChannelHeader());
+                LOG.i("LiveTuneDiag activity event=url_set requestId=" + liveTuneRequestId
+                        + " elapsedMs=" + liveTuneElapsedMs() + " playerReleased=true");
                 mVideoView.start();
+                LOG.i("LiveTuneDiag activity event=start_called requestId=" + liveTuneRequestId
+                        + " elapsedMs=" + liveTuneElapsedMs());
             }
             showResolutionAfterChannelSwitch();
         }
         loadEpgAfterChannelStarted();
         return true;
+    }
+
+    private long liveTuneElapsedMs() {
+        return liveTuneSwitchStartMs > 0L
+                ? SystemClock.elapsedRealtime() - liveTuneSwitchStartMs : -1L;
+    }
+
+    private int currentLivePlayerTypeForDiag() {
+        return livePlayerManager.getLivePlayerType();
+    }
+
+    private String safeLiveTuneChannelName(String channelName) {
+        if (channelName == null) return "unknown";
+        return channelName.replaceAll("[\\r\\n\\t]", "_");
     }
 
     private boolean canReusePlayer(int previousLivePlayerType) {
@@ -2265,6 +2296,8 @@ public class LivePlayActivity extends BaseActivity {
 
             @Override
             public void playStateChanged(int playState) {
+                LOG.i("LiveTuneDiag activity event=video_view_state requestId=" + liveTuneRequestId
+                        + " state=" + playState + " elapsedMs=" + liveTuneElapsedMs());
                 mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
                 switch (playState) {
                     case VideoView.STATE_IDLE:
