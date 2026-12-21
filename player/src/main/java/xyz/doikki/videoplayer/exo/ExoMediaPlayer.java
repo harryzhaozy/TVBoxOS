@@ -17,6 +17,8 @@ import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.LoadControl;
 import com.google.android.exoplayer2.PlaybackException;
+import com.google.android.exoplayer2.Format;
+import com.google.android.exoplayer2.decoder.DecoderReuseEvaluation;
 import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.RenderersFactory;
@@ -81,22 +83,34 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private int diagnosticSourceId;
     private long diagnosticSourceStartMs;
     private boolean diagnosticFirstFrameLogged;
+    private final Map<String, DiagnosticLoadContext> diagnosticLoadContexts = new HashMap<>();
+
+    private static final class DiagnosticLoadContext {
+        final int sourceId;
+        final long sourceStartMs;
+
+        DiagnosticLoadContext(int sourceId, long sourceStartMs) {
+            this.sourceId = sourceId;
+            this.sourceStartMs = sourceStartMs;
+        }
+    }
 
     private final AnalyticsListener tuneAnalyticsListener = new AnalyticsListener() {
         @Override
         public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_started", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
-                    + " dataType=" + mediaLoadData.dataType
+            String uri = loadEventInfo.dataSpec.uri.toString();
+            logLoadTuneEvent("load_started", uri, "dataType=" + mediaLoadData.dataType
                     + " mediaStartMs=" + mediaLoadData.mediaStartTimeMs
                     + " mediaEndMs=" + mediaLoadData.mediaEndTimeMs);
         }
 
         @Override
         public void onLoadCanceled(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_canceled", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
-                    + " dataType=" + mediaLoadData.dataType
+            String uri = loadEventInfo.dataSpec.uri.toString();
+            logLoadTuneEvent("load_canceled", uri, "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
+            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
         @Override
@@ -106,19 +120,21 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
         @Override
         public void onLoadCompleted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_completed", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
-                    + " dataType=" + mediaLoadData.dataType
+            String uri = loadEventInfo.dataSpec.uri.toString();
+            logLoadTuneEvent("load_completed", uri, "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
+            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
         @Override
         public void onLoadError(EventTime eventTime, LoadEventInfo loadEventInfo,
                                 MediaLoadData mediaLoadData, IOException error, boolean wasCanceled) {
-            logTuneEvent("load_error", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
-                    + " dataType=" + mediaLoadData.dataType
+            String uri = loadEventInfo.dataSpec.uri.toString();
+            logLoadTuneEvent("load_error", uri, "dataType=" + mediaLoadData.dataType
                     + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName()
                     + " message=" + safeMessage(error.getMessage()));
+            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
         @Override
@@ -131,6 +147,50 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                                               long initializedTimestampMs, long initializationDurationMs) {
             logTuneEvent("video_decoder_initialized", "decoder=" + decoderName
                     + " initMs=" + initializationDurationMs);
+        }
+
+        @Override
+        public void onVideoInputFormatChanged(EventTime eventTime, Format format,
+                                              DecoderReuseEvaluation decoderReuseEvaluation) {
+            logTuneEvent("video_input_format", "mime=" + format.sampleMimeType
+                    + " width=" + format.width + " height=" + format.height
+                    + " frameRate=" + format.frameRate + " bitrate=" + format.bitrate
+                    + " codecs=" + safeMessage(format.codecs));
+        }
+
+        @Override
+        public void onAudioDecoderInitialized(EventTime eventTime, String decoderName,
+                                              long initializationDurationMs) {
+            logTuneEvent("audio_decoder_initialized", "decoder=" + decoderName
+                    + " initMs=" + initializationDurationMs);
+        }
+
+        @Override
+        public void onAudioInputFormatChanged(EventTime eventTime, Format format,
+                                              DecoderReuseEvaluation decoderReuseEvaluation) {
+            logTuneEvent("audio_input_format", "mime=" + format.sampleMimeType
+                    + " channels=" + format.channelCount + " sampleRate=" + format.sampleRate
+                    + " bitrate=" + format.bitrate + " codecs=" + safeMessage(format.codecs));
+        }
+
+        @Override
+        public void onAudioUnderrun(EventTime eventTime, int bufferSize, long bufferSizeMs,
+                                    long elapsedSinceLastFeedMs) {
+            logTuneEvent("audio_underrun", "bufferBytes=" + bufferSize
+                    + " bufferMs=" + bufferSizeMs
+                    + " elapsedSinceLastFeedMs=" + elapsedSinceLastFeedMs);
+        }
+
+        @Override
+        public void onDroppedVideoFrames(EventTime eventTime, int droppedFrames, long elapsedMs) {
+            logTuneEvent("video_dropped_frames", "count=" + droppedFrames + " elapsedMs=" + elapsedMs);
+        }
+
+        @Override
+        public void onVideoFrameProcessingOffset(EventTime eventTime, long totalProcessingOffsetUs,
+                                                 int frameCount) {
+            logTuneEvent("video_frame_processing", "totalOffsetUs=" + totalProcessingOffsetUs
+                    + " frameCount=" + frameCount);
         }
 
         @Override
@@ -199,6 +259,10 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         diagnosticSourceId++;
         diagnosticSourceStartMs = SystemClock.elapsedRealtime();
         diagnosticFirstFrameLogged = false;
+        if (path != null) {
+            diagnosticLoadContexts.put(diagnosticUriKey(path),
+                    new DiagnosticLoadContext(diagnosticSourceId, diagnosticSourceStartMs));
+        }
         logTuneEvent("set_data_source", "scheme=" + safeScheme(path));
         currentPlayPath = path;
         currentHeaders = copyHeaders(headers);
@@ -489,6 +553,21 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         if (value == null) return "null";
         String clean = value.replace('\n', ' ').replace('\r', ' ');
         return clean.length() > 180 ? clean.substring(0, 180) : clean;
+    }
+
+    private String diagnosticUriKey(String value) {
+        return safeUri(value);
+    }
+
+    private void logLoadTuneEvent(String event, String uri, String detail) {
+        DiagnosticLoadContext context = diagnosticLoadContexts.get(diagnosticUriKey(uri));
+        int sourceId = context == null ? 0 : context.sourceId;
+        long elapsed = context == null ? -1L : SystemClock.elapsedRealtime() - context.sourceStartMs;
+        Log.i("LiveTuneDiag", "playerId=" + diagnosticPlayerId + " sourceId=" + sourceId
+                + " event=" + event + " elapsedMs=" + elapsed
+                + " uri=" + safeUri(uri)
+                + (detail == null || detail.length() == 0 ? "" : " " + detail)
+                + (context == null ? " sourceContext=unmatched" : " sourceContext=matched"));
     }
 
     private void logTuneEvent(String event, String detail) {
