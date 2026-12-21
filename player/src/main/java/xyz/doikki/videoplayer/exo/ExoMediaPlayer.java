@@ -84,6 +84,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private long diagnosticSourceStartMs;
     private boolean diagnosticFirstFrameLogged;
     private final Map<String, DiagnosticLoadContext> diagnosticLoadContexts = new HashMap<>();
+    private final Map<Long, DiagnosticLoadContext> diagnosticLoadTasks = new HashMap<>();
 
     private static final class DiagnosticLoadContext {
         final int sourceId;
@@ -99,7 +100,12 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         @Override
         public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
             String uri = loadEventInfo.dataSpec.uri.toString();
-            logLoadTuneEvent("load_started", uri, "dataType=" + mediaLoadData.dataType
+            DiagnosticLoadContext context = diagnosticLoadContexts.get(diagnosticUriKey(uri));
+            if (context != null) {
+                diagnosticLoadTasks.put(loadEventInfo.taskId, context);
+            }
+            logLoadTuneEvent("load_started", uri, loadEventInfo.taskId,
+                    "dataType=" + mediaLoadData.dataType
                     + " mediaStartMs=" + mediaLoadData.mediaStartTimeMs
                     + " mediaEndMs=" + mediaLoadData.mediaEndTimeMs);
         }
@@ -107,9 +113,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         @Override
         public void onLoadCanceled(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
             String uri = loadEventInfo.dataSpec.uri.toString();
-            logLoadTuneEvent("load_canceled", uri, "dataType=" + mediaLoadData.dataType
+            logLoadTuneEvent("load_canceled", uri, loadEventInfo.taskId,
+                    "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
+            diagnosticLoadTasks.remove(loadEventInfo.taskId);
             diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
@@ -121,9 +129,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         @Override
         public void onLoadCompleted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
             String uri = loadEventInfo.dataSpec.uri.toString();
-            logLoadTuneEvent("load_completed", uri, "dataType=" + mediaLoadData.dataType
+            logLoadTuneEvent("load_completed", uri, loadEventInfo.taskId,
+                    "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
+            diagnosticLoadTasks.remove(loadEventInfo.taskId);
             diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
@@ -131,9 +141,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         public void onLoadError(EventTime eventTime, LoadEventInfo loadEventInfo,
                                 MediaLoadData mediaLoadData, IOException error, boolean wasCanceled) {
             String uri = loadEventInfo.dataSpec.uri.toString();
-            logLoadTuneEvent("load_error", uri, "dataType=" + mediaLoadData.dataType
+            logLoadTuneEvent("load_error", uri, loadEventInfo.taskId,
+                    "dataType=" + mediaLoadData.dataType
                     + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName()
                     + " message=" + safeMessage(error.getMessage()));
+            diagnosticLoadTasks.remove(loadEventInfo.taskId);
             diagnosticLoadContexts.remove(diagnosticUriKey(uri));
         }
 
@@ -588,8 +600,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         return safeUri(value);
     }
 
-    private void logLoadTuneEvent(String event, String uri, String detail) {
-        DiagnosticLoadContext context = diagnosticLoadContexts.get(diagnosticUriKey(uri));
+    private void logLoadTuneEvent(String event, String uri, long taskId, String detail) {
+        DiagnosticLoadContext context = diagnosticLoadTasks.get(taskId);
+        if (context == null && "load_started".equals(event)) {
+            context = diagnosticLoadContexts.get(diagnosticUriKey(uri));
+        }
         int sourceId = context == null ? 0 : context.sourceId;
         long elapsed = context == null ? -1L : SystemClock.elapsedRealtime() - context.sourceStartMs;
         Log.i("LiveTuneDiag", "playerId=" + diagnosticPlayerId + " sourceId=" + sourceId
