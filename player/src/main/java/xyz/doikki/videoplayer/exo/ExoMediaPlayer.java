@@ -32,6 +32,7 @@ import com.google.android.exoplayer2.util.Clock;
 import com.google.android.exoplayer2.util.EventLogger;
 import com.google.android.exoplayer2.video.VideoSize;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -69,6 +70,20 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         @Override
         public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
             logTuneEvent("load_started", "dataType=" + mediaLoadData.dataType);
+        }
+
+        @Override
+        public void onLoadCompleted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
+            logTuneEvent("load_completed", "dataType=" + mediaLoadData.dataType
+                    + " bytes=" + loadEventInfo.bytesLoaded
+                    + " loadMs=" + loadEventInfo.loadDurationMs);
+        }
+
+        @Override
+        public void onLoadError(EventTime eventTime, LoadEventInfo loadEventInfo,
+                                MediaLoadData mediaLoadData, IOException error, boolean wasCanceled) {
+            logTuneEvent("load_error", "dataType=" + mediaLoadData.dataType
+                    + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName());
         }
 
         @Override
