@@ -9,6 +9,7 @@ import android.view.SurfaceHolder;
 
 import androidx.annotation.NonNull;
 
+import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.LoadControl;
@@ -69,7 +70,21 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private final AnalyticsListener tuneAnalyticsListener = new AnalyticsListener() {
         @Override
         public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_started", "dataType=" + mediaLoadData.dataType);
+            logTuneEvent("load_started", "dataType=" + mediaLoadData.dataType
+                    + " mediaStartMs=" + mediaLoadData.mediaStartTimeMs
+                    + " mediaEndMs=" + mediaLoadData.mediaEndTimeMs);
+        }
+
+        @Override
+        public void onLoadCanceled(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
+            logTuneEvent("load_canceled", "dataType=" + mediaLoadData.dataType
+                    + " bytes=" + loadEventInfo.bytesLoaded
+                    + " loadMs=" + loadEventInfo.loadDurationMs);
+        }
+
+        @Override
+        public void onIsLoadingChanged(EventTime eventTime, boolean isLoading) {
+            logTuneEvent("is_loading_changed", playbackMetrics("isLoading=" + isLoading));
         }
 
         @Override
@@ -141,6 +156,9 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         if(trackSelector == null)trackSelector=(DefaultTrackSelector)mTrackSelector;
         mInternalPlayer.addListener(this);
         mInternalPlayer.addAnalyticsListener(tuneAnalyticsListener);
+        logTuneEvent("player_init", "loadControlMinBufferMs=15000"
+                + " maxBufferMs=30000 bufferForPlaybackMs=1000"
+                + " bufferForPlaybackAfterRebufferMs=3000");
     }
 
     public void setTrackSelector(TrackSelector trackSelector) {
@@ -212,6 +230,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void reset() {
         if (mInternalPlayer != null) {
+            logTuneEvent("player_reset", playbackMetrics("beforeStop"));
             mInternalPlayer.stop();
             mInternalPlayer.clearMediaItems();
             mIsPreparing = false;
@@ -250,6 +269,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void release() {
         if (mInternalPlayer != null) {
+            logTuneEvent("player_release", playbackMetrics("beforeRelease"));
             mInternalPlayer.removeListener(this);
             mInternalPlayer.removeAnalyticsListener(tuneAnalyticsListener);
             mInternalPlayer.release();
@@ -335,7 +355,8 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void onPlaybackStateChanged(int playbackState) {
-        logTuneEvent("playback_state", "state=" + playbackStateName(playbackState));
+        logTuneEvent("playback_state", "state=" + playbackStateName(playbackState)
+                + " " + playbackMetrics(""));
         if (mPlayerEventListener == null) return;
         if (mIsPreparing) {
             if (playbackState == Player.STATE_READY) {
@@ -394,6 +415,24 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+    }
+
+    private String playbackMetrics(String prefix) {
+        if (mInternalPlayer == null) {
+            return (prefix == null || prefix.length() == 0 ? "" : prefix + " ") + "player=null";
+        }
+        long positionMs = mInternalPlayer.getCurrentPosition();
+        long bufferedPositionMs = mInternalPlayer.getBufferedPosition();
+        long bufferAheadMs = (bufferedPositionMs == C.TIME_UNSET || bufferedPositionMs == C.TIME_END_OF_SOURCE)
+                ? -1L : Math.max(0L, bufferedPositionMs - positionMs);
+        long totalBufferedMs = mInternalPlayer.getTotalBufferedDuration();
+        String start = prefix == null || prefix.length() == 0 ? "" : prefix + " ";
+        return start + "positionMs=" + positionMs
+                + " bufferedPositionMs=" + bufferedPositionMs
+                + " bufferAheadMs=" + bufferAheadMs
+                + " totalBufferedMs=" + totalBufferedMs
+                + " isLoading=" + mInternalPlayer.isLoading()
+                + " playWhenReady=" + mInternalPlayer.getPlayWhenReady();
     }
 
     private void logTuneEvent(String event, String detail) {
