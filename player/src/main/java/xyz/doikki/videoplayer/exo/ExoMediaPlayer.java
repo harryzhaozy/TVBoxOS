@@ -2,6 +2,7 @@ package xyz.doikki.videoplayer.exo;
 
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -16,7 +17,11 @@ import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.RenderersFactory;
 import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.google.android.exoplayer2.analytics.AnalyticsListener;
 import com.google.android.exoplayer2.analytics.DefaultAnalyticsCollector;
+import com.google.android.exoplayer2.source.LoadEventInfo;
+import com.google.android.exoplayer2.source.MediaLoadData;
+import com.google.android.exoplayer2.Tracks;
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
@@ -55,6 +60,38 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     protected Map<String, String> currentHeaders;
     private boolean mRetriedAsHls;
 
+    // Live tune diagnostics: observation only; does not change buffering or playback policy.
+    private int diagnosticSourceId;
+    private long diagnosticSourceStartMs;
+    private boolean diagnosticFirstFrameLogged;
+
+    private final AnalyticsListener tuneAnalyticsListener = new AnalyticsListener() {
+        @Override
+        public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
+            logTuneEvent("load_started", "dataType=" + mediaLoadData.dataType);
+        }
+
+        @Override
+        public void onTracksChanged(EventTime eventTime, Tracks tracks) {
+            logTuneEvent("tracks_changed", "groups=" + tracks.getGroups().size());
+        }
+
+        @Override
+        public void onVideoDecoderInitialized(EventTime eventTime, String decoderName,
+                                              long initializedTimestampMs, long initializationDurationMs) {
+            logTuneEvent("video_decoder_initialized", "decoder=" + decoderName
+                    + " initMs=" + initializationDurationMs);
+        }
+
+        @Override
+        public void onRenderedFirstFrame(EventTime eventTime, Object output, long renderTimeMs) {
+            if (!diagnosticFirstFrameLogged) {
+                diagnosticFirstFrameLogged = true;
+                logTuneEvent("first_frame", "renderTimeMs=" + renderTimeMs);
+            }
+        }
+    };
+
     public ExoMediaPlayer(Context context) {
         mAppContext = context.getApplicationContext();
         mMediaSourceHelper = ExoMediaSourceHelper.getInstance(context);
@@ -88,6 +125,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         }
         if(trackSelector == null)trackSelector=(DefaultTrackSelector)mTrackSelector;
         mInternalPlayer.addListener(this);
+        mInternalPlayer.addAnalyticsListener(tuneAnalyticsListener);
     }
 
     public void setTrackSelector(TrackSelector trackSelector) {
@@ -104,7 +142,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void setDataSource(String path, Map<String, String> headers) {
-        Log.i("Tvbox-runtime","echo-setDataSource:"+path);
+        Log.i("Tvbox-runtime", "echo-setDataSource:" + path);
+        diagnosticSourceId++;
+        diagnosticSourceStartMs = SystemClock.elapsedRealtime();
+        diagnosticFirstFrameLogged = false;
+        logTuneEvent("set_data_source", "scheme=" + safeScheme(path));
         currentPlayPath = path;
         currentHeaders = copyHeaders(headers);
         mRetriedAsHls = false;
@@ -146,6 +188,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
             mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
         }
         mIsPreparing = true;
+        logTuneEvent("prepare_async", "mediaSource=" + (mMediaSource == null ? "null" : mMediaSource.getClass().getSimpleName()));
         mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
         markStartPositionApplied();
         mInternalPlayer.prepare();
@@ -193,6 +236,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     public void release() {
         if (mInternalPlayer != null) {
             mInternalPlayer.removeListener(this);
+            mInternalPlayer.removeAnalyticsListener(tuneAnalyticsListener);
             mInternalPlayer.release();
             mInternalPlayer = null;
         }
@@ -276,6 +320,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void onPlaybackStateChanged(int playbackState) {
+        logTuneEvent("playback_state", "state=" + playbackStateName(playbackState));
         if (mPlayerEventListener == null) return;
         if (mIsPreparing) {
             if (playbackState == Player.STATE_READY) {
@@ -334,6 +379,30 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
                 || errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+    }
+
+    private void logTuneEvent(String event, String detail) {
+        long elapsed = diagnosticSourceStartMs > 0
+                ? SystemClock.elapsedRealtime() - diagnosticSourceStartMs : -1L;
+        Log.i("LiveTuneDiag", "sourceId=" + diagnosticSourceId
+                + " event=" + event + " elapsedMs=" + elapsed
+                + (detail == null || detail.length() == 0 ? "" : " " + detail));
+    }
+
+    private String safeScheme(String path) {
+        if (path == null) return "null";
+        int separator = path.indexOf(':');
+        return separator > 0 ? path.substring(0, separator).toLowerCase() : "unknown";
+    }
+
+    private String playbackStateName(int state) {
+        switch (state) {
+            case Player.STATE_IDLE: return "IDLE";
+            case Player.STATE_BUFFERING: return "BUFFERING";
+            case Player.STATE_READY: return "READY";
+            case Player.STATE_ENDED: return "ENDED";
+            default: return "UNKNOWN(" + state + ")";
+        }
     }
 
     private Map<String, String> copyHeaders(Map<String, String> headers) {
