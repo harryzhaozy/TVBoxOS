@@ -3,6 +3,9 @@ package xyz.doikki.videoplayer.exo;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.net.Uri;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -36,6 +39,7 @@ import com.google.android.exoplayer2.video.VideoSize;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import xyz.doikki.videoplayer.player.AbstractPlayer;
 import xyz.doikki.videoplayer.player.VideoViewManager;
@@ -63,6 +67,17 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private boolean mRetriedAsHls;
 
     // Live tune diagnostics: observation only; does not change buffering or playback policy.
+    private static final AtomicInteger NEXT_DIAGNOSTIC_PLAYER_ID = new AtomicInteger();
+    private final int diagnosticPlayerId = NEXT_DIAGNOSTIC_PLAYER_ID.incrementAndGet();
+    private final Handler diagnosticHandler = new Handler(Looper.getMainLooper());
+    private final Runnable diagnosticSampler = new Runnable() {
+        @Override public void run() {
+            if (mInternalPlayer == null) return;
+            logTuneEvent("buffer_sample", "state=" + playbackStateName(mInternalPlayer.getPlaybackState())
+                    + " " + playbackMetrics(""));
+            diagnosticHandler.postDelayed(this, 1000L);
+        }
+    };
     private int diagnosticSourceId;
     private long diagnosticSourceStartMs;
     private boolean diagnosticFirstFrameLogged;
@@ -70,14 +85,16 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private final AnalyticsListener tuneAnalyticsListener = new AnalyticsListener() {
         @Override
         public void onLoadStarted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_started", "dataType=" + mediaLoadData.dataType
+            logTuneEvent("load_started", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
+                    + " dataType=" + mediaLoadData.dataType
                     + " mediaStartMs=" + mediaLoadData.mediaStartTimeMs
                     + " mediaEndMs=" + mediaLoadData.mediaEndTimeMs);
         }
 
         @Override
         public void onLoadCanceled(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_canceled", "dataType=" + mediaLoadData.dataType
+            logTuneEvent("load_canceled", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
+                    + " dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
         }
@@ -89,7 +106,8 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
         @Override
         public void onLoadCompleted(EventTime eventTime, LoadEventInfo loadEventInfo, MediaLoadData mediaLoadData) {
-            logTuneEvent("load_completed", "dataType=" + mediaLoadData.dataType
+            logTuneEvent("load_completed", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
+                    + " dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
         }
@@ -97,8 +115,10 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         @Override
         public void onLoadError(EventTime eventTime, LoadEventInfo loadEventInfo,
                                 MediaLoadData mediaLoadData, IOException error, boolean wasCanceled) {
-            logTuneEvent("load_error", "dataType=" + mediaLoadData.dataType
-                    + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName());
+            logTuneEvent("load_error", "uri=" + safeUri(loadEventInfo.dataSpec.uri.toString())
+                    + " dataType=" + mediaLoadData.dataType
+                    + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName()
+                    + " message=" + safeMessage(error.getMessage()));
         }
 
         @Override
@@ -156,7 +176,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         if(trackSelector == null)trackSelector=(DefaultTrackSelector)mTrackSelector;
         mInternalPlayer.addListener(this);
         mInternalPlayer.addAnalyticsListener(tuneAnalyticsListener);
-        logTuneEvent("player_init", "loadControlMinBufferMs=15000"
+        logTuneEvent("player_init", "playerId=" + diagnosticPlayerId + " loadControlMinBufferMs=15000"
                 + " maxBufferMs=30000 bufferForPlaybackMs=1000"
                 + " bufferForPlaybackAfterRebufferMs=3000");
     }
@@ -207,6 +227,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void stop() {
+        stopDiagnosticSampling();
         if (mInternalPlayer == null)
             return;
         mInternalPlayer.stop();
@@ -221,6 +242,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
             mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
         }
         mIsPreparing = true;
+        startDiagnosticSampling();
         logTuneEvent("prepare_async", "mediaSource=" + (mMediaSource == null ? "null" : mMediaSource.getClass().getSimpleName()));
         mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
         markStartPositionApplied();
@@ -229,6 +251,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void reset() {
+        stopDiagnosticSampling();
         if (mInternalPlayer != null) {
             logTuneEvent("player_reset", playbackMetrics("beforeStop"));
             mInternalPlayer.stop();
@@ -268,6 +291,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void release() {
+        stopDiagnosticSampling();
         if (mInternalPlayer != null) {
             logTuneEvent("player_release", playbackMetrics("beforeRelease"));
             mInternalPlayer.removeListener(this);
@@ -381,6 +405,10 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     @Override
     public void onPlayerError(PlaybackException error) {
+        logTuneEvent("player_error", "code=" + error.errorCode
+                + " codeName=" + error.getErrorCodeName()
+                + " cause=" + (error.getCause() == null ? "null" : error.getCause().getClass().getSimpleName())
+                + " message=" + safeMessage(error.getMessage()));
         Log.e("Tvbox-runtime", "echo-Exo player error: " + currentPlayPath, error);
         if (retryAsHls(error)) {
             return;
@@ -435,10 +463,39 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                 + " playWhenReady=" + mInternalPlayer.getPlayWhenReady();
     }
 
+    private void startDiagnosticSampling() {
+        stopDiagnosticSampling();
+        diagnosticHandler.postDelayed(diagnosticSampler, 1000L);
+    }
+
+    private void stopDiagnosticSampling() {
+        diagnosticHandler.removeCallbacks(diagnosticSampler);
+    }
+
+    private String safeUri(String value) {
+        if (value == null) return "null";
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost();
+            String path = uri.getEncodedPath();
+            return uri.getScheme() + "://" + (host == null ? "" : host)
+                    + (uri.getPort() >= 0 ? ":" + uri.getPort() : "")
+                    + (path == null ? "" : path);
+        } catch (Exception ignored) {
+            return safeScheme(value);
+        }
+    }
+
+    private String safeMessage(String value) {
+        if (value == null) return "null";
+        String clean = value.replace('\\n', ' ').replace('\\r', ' ');
+        return clean.length() > 180 ? clean.substring(0, 180) : clean;
+    }
+
     private void logTuneEvent(String event, String detail) {
         long elapsed = diagnosticSourceStartMs > 0
                 ? SystemClock.elapsedRealtime() - diagnosticSourceStartMs : -1L;
-        Log.i("LiveTuneDiag", "sourceId=" + diagnosticSourceId
+        Log.i("LiveTuneDiag", "playerId=" + diagnosticPlayerId + " sourceId=" + diagnosticSourceId
                 + " event=" + event + " elapsedMs=" + elapsed
                 + (detail == null || detail.length() == 0 ? "" : " " + detail));
     }
@@ -464,7 +521,23 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     }
 
     @Override
+    public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
+        logTuneEvent("position_discontinuity", "reason=" + reason
+                + " oldPositionMs=" + oldPosition.positionMs
+                + " newPositionMs=" + newPosition.positionMs);
+    }
+
+    @Override
+    public void onMediaItemTransition(com.google.android.exoplayer2.MediaItem mediaItem, int reason) {
+        String uri = mediaItem == null || mediaItem.localConfiguration == null
+                ? "null" : safeUri(mediaItem.localConfiguration.uri.toString());
+        logTuneEvent("media_item_transition", "reason=" + reason + " uri=" + uri);
+    }
+
+    @Override
     public void onVideoSizeChanged(VideoSize videoSize) {
+        logTuneEvent("video_size", "width=" + videoSize.width + " height=" + videoSize.height
+                + " unappliedRotationDegrees=" + videoSize.unappliedRotationDegrees);
         if (mPlayerEventListener != null) {
             mPlayerEventListener.onVideoSizeChanged(videoSize.width, videoSize.height);
             if (videoSize.unappliedRotationDegrees > 0) {
