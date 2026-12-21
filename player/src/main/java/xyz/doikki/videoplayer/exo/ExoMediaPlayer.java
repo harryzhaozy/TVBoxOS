@@ -117,8 +117,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                     "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
-            diagnosticLoadTasks.remove(loadEventInfo.taskId);
-            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
+            clearDiagnosticLoadContext(uri, loadEventInfo.taskId);
         }
 
         @Override
@@ -133,8 +132,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                     "dataType=" + mediaLoadData.dataType
                     + " bytes=" + loadEventInfo.bytesLoaded
                     + " loadMs=" + loadEventInfo.loadDurationMs);
-            diagnosticLoadTasks.remove(loadEventInfo.taskId);
-            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
+            clearDiagnosticLoadContext(uri, loadEventInfo.taskId);
         }
 
         @Override
@@ -145,8 +143,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                     "dataType=" + mediaLoadData.dataType
                     + " canceled=" + wasCanceled + " error=" + error.getClass().getSimpleName()
                     + " message=" + safeMessage(error.getMessage()));
-            diagnosticLoadTasks.remove(loadEventInfo.taskId);
-            diagnosticLoadContexts.remove(diagnosticUriKey(uri));
+            clearDiagnosticLoadContext(uri, loadEventInfo.taskId);
         }
 
         @Override
@@ -598,6 +595,14 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     private String diagnosticUriKey(String value) {
         return safeUri(value);
+    }
+
+    private void clearDiagnosticLoadContext(String uri, long taskId) {
+        DiagnosticLoadContext taskContext = diagnosticLoadTasks.remove(taskId);
+        String key = diagnosticUriKey(uri);
+        if (diagnosticLoadContexts.get(key) == taskContext) {
+            diagnosticLoadContexts.remove(key);
+        }
     }
 
     private void logLoadTuneEvent(String event, String uri, long taskId, String detail) {
