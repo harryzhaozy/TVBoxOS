@@ -248,9 +248,22 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     protected void initPlayer() {
         mMediaPlayer = mPlayerFactory.createPlayer(getContext());
         mMediaPlayer.setPlayerEventListener(this);
+        mMediaPlayer.setLiveStream(isLiveStreamUrl(mUrl));
         setInitOptions();
         mMediaPlayer.initPlayer();
         setOptions();
+    }
+
+    private boolean isLiveStreamUrl(String url) {
+        if (TextUtils.isEmpty(url)) return false;
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        if ("rtp".equalsIgnoreCase(scheme) || "udp".equalsIgnoreCase(scheme)) {
+            return true;
+        }
+        String path = uri.getPath();
+        // rtp2httpd exposes multicast live streams through /rtp/<group>:<port>.
+        return path != null && path.startsWith("/rtp/");
     }
 
     /**
