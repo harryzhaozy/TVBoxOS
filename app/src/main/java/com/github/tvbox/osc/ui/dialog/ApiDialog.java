@@ -2,6 +2,7 @@ package com.github.tvbox.osc.ui.dialog;
 
 import android.app.Activity;
 import android.content.Context;
+import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -67,8 +68,10 @@ public class ApiDialog extends BaseDialog {
         inputApiLive = findViewById(R.id.inputLive);
         inputConfirm = findViewById(R.id.inputConfirm);
         //内置网络接口在此处添加
-        inputApi.setText(Hawk.get(HawkConfig.API_URL, ""));
-        inputApiLive.setText(Hawk.get(HawkConfig.LIVE_API_URL, Hawk.get(HawkConfig.API_URL)));
+        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        inputApi.setText(apiUrl);
+        inputApiLive.setText(TextUtils.isEmpty(liveApiUrl) ? apiUrl : liveApiUrl);
         findViewById(R.id.inputSubmit).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -195,7 +198,7 @@ public class ApiDialog extends BaseDialog {
         String newLiveApi = inputApiLive.getText().toString().trim();
         if (!newApi.isEmpty()) {
             HistoryHelper.setApiHistory(newApi);
-            if (!newApi.equals(Hawk.get(HawkConfig.API_URL, newApi))) {
+            if (TextUtils.isEmpty(newLiveApi) || !newApi.equals(Hawk.get(HawkConfig.API_URL, newApi))) {
                 inputApiLive.setText(newApi);
                 newLiveApi = newApi;
             }
