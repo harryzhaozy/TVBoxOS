@@ -406,7 +406,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void onPlayerError(PlaybackException error) {
         logTuneEvent("player_error", "code=" + error.errorCode
-                + " codeName=" + error.getErrorCodeName()
+                + " codeName=" + PlaybackException.getErrorCodeName(error.errorCode)
                 + " cause=" + (error.getCause() == null ? "null" : error.getCause().getClass().getSimpleName())
                 + " message=" + safeMessage(error.getMessage()));
         Log.e("Tvbox-runtime", "echo-Exo player error: " + currentPlayPath, error);
@@ -488,7 +488,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     private String safeMessage(String value) {
         if (value == null) return "null";
-        String clean = value.replace('\\n', ' ').replace('\\r', ' ');
+        String clean = value.replace('\n', ' ').replace('\r', ' ');
         return clean.length() > 180 ? clean.substring(0, 180) : clean;
     }
 
