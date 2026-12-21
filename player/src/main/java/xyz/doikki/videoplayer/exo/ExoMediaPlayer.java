@@ -150,6 +150,16 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         }
 
         @Override
+        public void onVideoDecoderReleased(EventTime eventTime, String decoderName) {
+            logTuneEvent("video_decoder_released", "decoder=" + decoderName);
+        }
+
+        @Override
+        public void onAudioDecoderReleased(EventTime eventTime, String decoderName) {
+            logTuneEvent("audio_decoder_released", "decoder=" + decoderName);
+        }
+
+        @Override
         public void onVideoInputFormatChanged(EventTime eventTime, Format format,
                                               DecoderReuseEvaluation decoderReuseEvaluation) {
             logTuneEvent("video_input_format", "mime=" + format.sampleMimeType
@@ -445,6 +455,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     public void onPlaybackStateChanged(int playbackState) {
         logTuneEvent("playback_state", "state=" + playbackStateName(playbackState)
                 + " " + playbackMetrics(""));
+
         if (mPlayerEventListener == null) return;
         if (mIsPreparing) {
             if (playbackState == Player.STATE_READY) {
@@ -465,6 +476,24 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                 mPlayerEventListener.onCompletion();
                 break;
         }
+    }
+
+    @Override
+    public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        logTuneEvent("play_when_ready_changed", "playWhenReady=" + playWhenReady
+                + " reason=" + reason + " " + playbackMetrics(""));
+    }
+
+    @Override
+    public void onIsPlayingChanged(boolean isPlaying) {
+        logTuneEvent("is_playing_changed", "isPlaying=" + isPlaying
+                + " " + playbackMetrics(""));
+    }
+
+    @Override
+    public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
+        logTuneEvent("playback_suppression_changed", "reason=" + playbackSuppressionReason
+                + " " + playbackMetrics(""));
     }
 
     @Override
@@ -528,7 +557,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     private void startDiagnosticSampling() {
         stopDiagnosticSampling();
-        diagnosticHandler.postDelayed(diagnosticSampler, 1000L);
+        diagnosticHandler.post(diagnosticSampler);
     }
 
     private void stopDiagnosticSampling() {
