@@ -2296,6 +2296,8 @@ public class LivePlayActivity extends BaseActivity {
 
             @Override
             public void playStateChanged(int playState) {
+                LOG.i("LiveTuneDiag activity event=video_view_state requestId=" + liveTuneRequestId
+                        + " state=" + playState + " elapsedMs=" + liveTuneElapsedMs());
                 mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
                 switch (playState) {
                     case VideoView.STATE_IDLE:
