@@ -1063,6 +1063,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         File cacheDir = new File(cachePath);
         new Thread(() -> {
             try {
+                ApiConfig.get().clearLiveConfigCache();
                 ApiConfig.get().clearSpiderCache();
                 if(cacheDir.exists())FileUtils.cleanDirectory(cacheDir);
                 FileUtils.clearSpiderCacheFiles();

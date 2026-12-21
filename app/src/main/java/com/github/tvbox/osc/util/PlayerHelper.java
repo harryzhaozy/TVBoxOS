@@ -70,9 +70,9 @@ public class PlayerHelper {
                 th.printStackTrace();
             }
         } else if (playerType == 2) {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = ExoMediaPlayerFactory.create(Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
         } else {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = ExoMediaPlayerFactory.create(Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
         }
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {

@@ -84,12 +84,16 @@ public class ExoPlayer extends ExoMediaPlayer {
     };
 
     public ExoPlayer(Context context) {
+        this(context, false);
+    }
+
+    public ExoPlayer(Context context, boolean isLivePlayback) {
         super(context);
         setLoadControl(new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
                         DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                         DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                        isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                         DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
                 .build());
         setRenderersFactory(buildRenderersFactory(context));

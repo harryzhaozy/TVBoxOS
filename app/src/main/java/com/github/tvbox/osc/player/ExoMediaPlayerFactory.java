@@ -5,13 +5,26 @@ import android.content.Context;
 import xyz.doikki.videoplayer.player.PlayerFactory;
 
 public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
+    private final boolean mIsLivePlayback;
+
+    public ExoMediaPlayerFactory() {
+        this(false);
+    }
+
+    private ExoMediaPlayerFactory(boolean isLivePlayback) {
+        mIsLivePlayback = isLivePlayback;
+    }
 
     public static ExoMediaPlayerFactory create() {
         return new ExoMediaPlayerFactory();
     }
 
+    public static ExoMediaPlayerFactory create(boolean isLivePlayback) {
+        return new ExoMediaPlayerFactory(isLivePlayback);
+    }
+
     @Override
     public ExoPlayer createPlayer(Context context) {
-        return new ExoPlayer(context);
+        return new ExoPlayer(context, mIsLivePlayback);
     }
 }

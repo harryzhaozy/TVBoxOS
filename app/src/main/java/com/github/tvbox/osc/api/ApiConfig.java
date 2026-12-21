@@ -328,6 +328,19 @@ public class ApiConfig {
         return liveChannelGroupList == null || liveChannelGroupList.isEmpty() || !apiUrl.equals(loadedLiveConfigUrl);
     }
 
+    public void clearLiveConfigCache() {
+        String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        if (apiUrl.isEmpty()) apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        if (apiUrl.isEmpty()) return;
+
+        String cacheName = MD5.encode(apiUrl);
+        if (TextUtils.isEmpty(cacheName)) return;
+        File liveCache = new File(App.getInstance().getFilesDir(), cacheName);
+        if (liveCache.exists() && !liveCache.delete()) {
+            LOG.i("echo-clear-live-config-cache-failed:" + liveCache.getName());
+        }
+    }
+
     public static String getLiveGroupIndexKey() {
         String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
         if (liveApiUrl == null || liveApiUrl.length() == 0) {
