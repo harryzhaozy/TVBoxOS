@@ -115,6 +115,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
+import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
 
 /**
  * @author pj567
@@ -2249,6 +2250,9 @@ public class LivePlayActivity extends BaseActivity {
 
 
     private void initVideoView() {
+        // Use a dedicated SurfaceView output for live TV. This avoids the
+        // TextureView composition path and gives MediaCodec a direct surface.
+        mVideoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
         LiveController controller = new LiveController(this);
         controller.setListener(new LiveController.LiveControlListener() {
             @Override
