@@ -3,6 +3,7 @@ package com.github.tvbox.osc.player;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Pair;
 
 import com.github.tvbox.osc.util.AudioTrackMemory;
@@ -52,6 +53,43 @@ public class ExoPlayer extends ExoMediaPlayer {
     private long bufferingRecoveryReadyPosition = C.TIME_UNSET;
     private long bufferingPosition;
     private long bufferingBufferedPosition;
+
+    private static final long LIVE_VIDEO_STALL_TIMEOUT_MS = 5_000;
+    private static final long LIVE_VIDEO_STALL_CHECK_INTERVAL_MS = 1_000;
+    private boolean liveVideoRecoveryAttempted;
+    private int liveVideoRenderedBufferCount = -1;
+    private long liveVideoLastRenderedAt;
+    private final Runnable liveVideoStallCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (!shouldCheckLiveVideoOutput()) {
+                resetLiveVideoStallSample();
+                return;
+            }
+            DecoderCounters counters = mInternalPlayer.getVideoDecoderCounters();
+            if (counters == null) {
+                scheduleLiveVideoStallCheck();
+                return;
+            }
+            counters.ensureUpdated();
+            int rendered = counters.renderedOutputBufferCount;
+            long now = SystemClock.elapsedRealtime();
+            if (liveVideoRenderedBufferCount < 0 || rendered != liveVideoRenderedBufferCount) {
+                liveVideoRenderedBufferCount = rendered;
+                liveVideoLastRenderedAt = now;
+            } else if (!liveVideoRecoveryAttempted
+                    && liveVideoLastRenderedAt > 0
+                    && now - liveVideoLastRenderedAt >= LIVE_VIDEO_STALL_TIMEOUT_MS) {
+                liveVideoRecoveryAttempted = true;
+                long position = mInternalPlayer.getCurrentPosition();
+                mInternalPlayer.setMediaSource(mMediaSource, position);
+                mInternalPlayer.prepare();
+                mInternalPlayer.setPlayWhenReady(true);
+                resetLiveVideoStallSample();
+            }
+            scheduleLiveVideoStallCheck();
+        }
+    };
     private final Runnable bufferingTimeout = new Runnable() {
         @Override
         public void run() {
@@ -136,16 +174,19 @@ public class ExoPlayer extends ExoMediaPlayer {
                     logBufferingDecoders("start");
                 }
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
             }
 
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
             }
 
             @Override
             public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
             }
 
             @Override
@@ -162,6 +203,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void setDataSource(String path, Map<String, String> headers) {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
         super.setDataSource(path, headers);
@@ -199,6 +241,37 @@ public class ExoPlayer extends ExoMediaPlayer {
         bufferingRecoveryReadyPosition = C.TIME_UNSET;
     }
 
+
+    private boolean shouldCheckLiveVideoOutput() {
+        return mInternalPlayer != null && mMediaSource != null
+                && mInternalPlayer.getPlaybackState() == Player.STATE_READY
+                && mInternalPlayer.getPlayWhenReady()
+                && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                && mInternalPlayer.isCurrentMediaItemLive()
+                && mInternalPlayer.getVideoFormat() != null;
+    }
+
+    private void scheduleLiveVideoStallCheck() {
+        if (bufferingHandler == null) return;
+        bufferingHandler.removeCallbacks(liveVideoStallCheck);
+        if (shouldCheckLiveVideoOutput() && !liveVideoRecoveryAttempted) {
+            bufferingHandler.postDelayed(liveVideoStallCheck, LIVE_VIDEO_STALL_CHECK_INTERVAL_MS);
+        } else {
+            resetLiveVideoStallSample();
+        }
+    }
+
+    private void resetLiveVideoStallSample() {
+        liveVideoRenderedBufferCount = -1;
+        liveVideoLastRenderedAt = 0;
+    }
+
+    private void resetLiveVideoRecovery() {
+        if (bufferingHandler != null) bufferingHandler.removeCallbacks(liveVideoStallCheck);
+        liveVideoRecoveryAttempted = false;
+        resetLiveVideoStallSample();
+    }
+
     private void logBufferingDecoders(String stage) {
         logBufferingDecoder(stage, "audio", mInternalPlayer.getAudioFormat(), mInternalPlayer.getAudioDecoderCounters());
         logBufferingDecoder(stage, "video", mInternalPlayer.getVideoFormat(), mInternalPlayer.getVideoDecoderCounters());
@@ -226,12 +299,14 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void reset() {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
         super.reset();
     }
 
     @Override
     public void release() {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
         super.release();
         bufferingHandler = null;
     }
