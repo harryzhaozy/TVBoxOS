@@ -140,15 +140,21 @@ public class ExoPlayer extends ExoMediaPlayer {
         super(context);
         standbyPlayer = isStandbyPlayer;
         activeLivePlayback = !isStandbyPlayer;
-        // A seamless-switch standby player becomes the main player after its
-        // first frame. Use the same live buffering policy so it does not keep
-        // the reduced standby buffer limits after promotion.
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
-        loadControlBuilder.setBufferDurationsMs(
-                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        if (isStandbyPlayer) {
+            // The standby player only needs enough data to reach its first rendered frame.
+            // Keep its allocation bounded while the active player continues decoding.
+            loadControlBuilder
+                    .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+                    .setTargetBufferBytes(12 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(false);
+        } else {
+            loadControlBuilder.setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        }
         setLoadControl(loadControlBuilder.build());
         setRenderersFactory(buildRenderersFactory(context));
         memory = AudioTrackMemory.getInstance(context);
@@ -254,6 +260,18 @@ public class ExoPlayer extends ExoMediaPlayer {
         bufferingRecoveryReadyPosition = C.TIME_UNSET;
     }
 
+
+    /**
+     * Disable active-player recovery while this player is preparing a background channel.
+     */
+    public void deactivateLivePlayback() {
+        activeLivePlayback = false;
+        if (bufferingHandler != null) {
+            bufferingHandler.removeCallbacks(liveVideoStallCheck);
+            bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        }
+        resetLiveVideoStallSample();
+    }
 
     /**
      * Called when a seamless-switch standby player becomes the visible main player.
