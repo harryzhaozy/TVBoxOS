@@ -10,6 +10,7 @@ import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
+import com.google.android.exoplayer2.analytics.AnalyticsListener;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.PlaybackException;
@@ -47,6 +48,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
     private final boolean standbyPlayer;
+    private volatile String videoDecoderName;
     private boolean activeLivePlayback;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
@@ -165,8 +167,19 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     @Override
     public void initPlayer() {
+        videoDecoderName = null;
         super.initPlayer();
         bufferingHandler = new Handler(mInternalPlayer.getApplicationLooper());
+        mInternalPlayer.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onVideoDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
+                                                  long initializedTimestampMs, long initializationDurationMs) {
+                videoDecoderName = decoderName;
+                LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
+                        + ", standby=" + standbyPlayer
+                        + ", initializationMs=" + initializationDurationMs);
+            }
+        });
         mInternalPlayer.addListener(new Player.Listener() {
             @Override
             public void onTracksChanged(Tracks tracks) {
@@ -286,6 +299,19 @@ public class ExoPlayer extends ExoMediaPlayer {
         if (bufferingHandler != null) bufferingHandler.removeCallbacks(bufferingTimeout);
         scheduleLiveVideoStallCheck();
         scheduleLiveBufferingRecovery();
+    }
+
+    public String getVideoDecoderName() {
+        return videoDecoderName;
+    }
+
+    public boolean isUsingSoftwareVideoDecoder() {
+        String name = videoDecoderName;
+        if (name == null) return false;
+        String lowerName = name.toLowerCase(java.util.Locale.US);
+        return lowerName.startsWith("omx.google.")
+                || lowerName.startsWith("c2.android.")
+                || lowerName.startsWith("omx.ffmpeg.");
     }
 
     private boolean shouldCheckLiveVideoOutput() {

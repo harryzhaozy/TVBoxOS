@@ -2026,11 +2026,21 @@ public class LivePlayActivity extends BaseActivity {
                 || standbyVideoView == null || mVideoView == null) {
             return;
         }
-        LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
-                + ", action=promote-standby-player");
 
-        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
         VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> newVideoView = standbyVideoView;
+        xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = newVideoView.getMediaPlayer();
+        if (standbyPlayer instanceof ExoPlayer
+                && ((ExoPlayer) standbyPlayer).isUsingSoftwareVideoDecoder()) {
+            String decoderName = ((ExoPlayer) standbyPlayer).getVideoDecoderName();
+            LOG.i("echo-live-seamless-standby-software-decoder decoder=" + decoderName
+                    + ", action=release-standby-and-restart-main-hardware");
+            fallbackPendingSeamlessSwitch(generation, "standby-software-decoder");
+            return;
+        }
+
+        LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
+                + ", action=promote-hardware-standby-player");
+        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
         boolean oldMuted = oldVideoView.isMute();
 
         if (!oldVideoView.isPlaying()) {
@@ -2071,9 +2081,13 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private void fallbackPendingSeamlessSwitch(long generation) {
+        fallbackPendingSeamlessSwitch(generation, "standby-not-ready");
+    }
+
+    private void fallbackPendingSeamlessSwitch(long generation, String reason) {
         if (!seamlessSwitchPending || generation != seamlessSwitchGeneration) return;
         LOG.i("echo-live-seamless-fallback generation=" + generation
-                + ", reason=standby-not-ready");
+                + ", reason=" + reason);
 
         String url = pendingSeamlessUrl;
         Map<String, String> headers = pendingSeamlessHeaders == null
