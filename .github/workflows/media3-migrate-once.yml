@@ -1,0 +1,115 @@
+name: One-time Media3 migration
+
+on:
+  push:
+    branches:
+      - media3-migration
+
+permissions:
+  contents: write
+
+jobs:
+  migrate:
+    if: contains(github.event.head_commit.message, '[kickoff-media3]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: media3-migration
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+      - name: Configure Android and Chaquopy
+        run: |
+          echo "PYTHON_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "chaquopy.applicationId=com.github.tvbox.osc.jun"
+          } > local.properties
+          chmod +x ./gradlew
+      - name: Run official ExoPlayer 2.19.1 migration
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/google/ExoPlayer/r2.19.1/media3-migration.sh -o media3-migration.sh
+          chmod +x media3-migration.sh
+          ./media3-migration.sh -m -f --noclean .
+      - name: Align Media3 dependencies and preserve extensions
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("player/build.gradle")
+          s = p.read_text()
+          s = s.replace(":1.1.1", ":1.3.1")
+          s = re.sub(r'^\s*api\s+["\']org\.jellyfin\.exoplayer:exoplayer-ffmpeg-extension:[^"\']+["\']\s*\n', '', s, flags=re.M)
+          anchor = 'api "androidx.media3:media3-exoplayer:1.3.1"'
+          if anchor not in s:
+              raise SystemExit("Media3 exoplayer dependency not found after migration; refusing to guess")
+          s = s.replace(anchor, anchor + '\n    api "org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1"')
+          p.write_text(s)
+
+          p = Path("player/src/main/java/xyz/doikki/videoplayer/exo/ExoMediaPlayer.java")
+          s = p.read_text()
+          s = s.replace("import androidx.media3.exoplayer.analytics.DefaultAnalyticsCollector;\n", "")
+          s = s.replace("import androidx.media3.exoplayer.util.Clock;\n", "")
+          pattern = re.compile(r'mInternalPlayer\s*=\s*new\s+ExoPlayer\.Builder\(.*?\)\s*\.build\(\);', re.S)
+          replacement = """if (mRenderersFactory == null) {
+              mRenderersFactory = new DefaultRenderersFactory(mAppContext)
+                      .setEnableDecoderFallback(true)
+                      .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+          }
+          if (mTrackSelector == null) {
+              mTrackSelector = new DefaultTrackSelector(mAppContext);
+          }
+          mInternalPlayer = new ExoPlayer.Builder(mAppContext)
+                  .setRenderersFactory(mRenderersFactory)
+                  .setTrackSelector(mTrackSelector)
+                  .setMediaSourceFactory(new DefaultMediaSourceFactory(mAppContext))
+                  .setLoadControl(mLoadControl)
+                  .setBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(mAppContext))
+                  .build();"""
+          s2, n = pattern.subn(replacement, s, count=1)
+          if n != 1:
+              raise SystemExit("Could not safely rewrite ExoPlayer.Builder constructor")
+          p.write_text(s2)
+
+          p = Path("app/src/main/java/com/github/tvbox/osc/player/ExoPlayer.java")
+          s = p.read_text()
+          s = s.replace("DefaultTrackSelector.SelectionOverride override =\n                    new DefaultTrackSelector.SelectionOverride(groupIndex, trackIndex);", "")
+          s = s.replace("builder.clearSelectionOverrides(rendererIndex);\n            builder.setSelectionOverride(rendererIndex, groups, override);",
+                        "builder.clearOverridesOfType(mappedInfo.getRendererType(rendererIndex));\n            builder.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(groups.get(groupIndex), trackIndex));")
+          if "setSelectionOverride(" in s or "SelectionOverride" in s:
+              raise SystemExit("Legacy track selection override remains; refusing partial build")
+          p.write_text(s)
+
+          p = Path("player/src/main/java/xyz/doikki/videoplayer/exo/ExoMediaSourceHelper.java")
+          s = p.read_text()
+          s = s.replace("new androidx.media3.datasource.DefaultDataSourceFactory(mAppContext, getHttpDataSourceFactory())",
+                        "new androidx.media3.datasource.DefaultDataSource.Factory(mAppContext, getHttpDataSourceFactory())")
+          p.write_text(s)
+          PY
+      - name: Build Java debug APK
+        id: build
+        continue-on-error: true
+        run: ./gradlew :app:assembleJavaDebug --no-daemon --stacktrace
+      - name: Commit migrated source
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "[media3-migration-generated] Migrate ExoPlayer 2 to Media3"
+            git push origin HEAD:media3-migration
+          fi
+      - name: Report build result
+        if: always()
+        run: |
+          if [ "${{ steps.build.outcome }}" != "success" ]; then
+            echo "::error::The migration commit was created, but the Java debug build failed. Inspect this workflow's compiler output before proceeding."
+            exit 1
+          fi
