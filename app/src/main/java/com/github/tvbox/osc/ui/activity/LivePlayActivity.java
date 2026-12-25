@@ -1956,26 +1956,15 @@ public class LivePlayActivity extends BaseActivity {
                 standbyExoPlayer.setOnVideoDecoderInitializedListener(
                         new ExoPlayer.OnVideoDecoderInitializedListener() {
                             @Override
-                            public void onVideoDecoderInitialized(final String decoderName) {
-                                if (decoderName == null || decoderName.trim().isEmpty()
-                                        || !standbyExoPlayer.isUsingSoftwareVideoDecoder()) {
+                            public void onVideoDecoderInitialized(String decoderName) {
+                                if (decoderName == null || decoderName.trim().isEmpty()) {
                                     return;
                                 }
-                                mHandler.post(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration
-                                                || standbyVideoView != standby
-                                                || standby.getMediaPlayer() != standbyExoPlayer) {
-                                            return;
-                                        }
-                                        LOG.i("echo-live-seamless-standby-software-decoder decoder="
-                                                + decoderName
-                                                + ", action=abort-before-first-frame");
-                                        fallbackPendingSeamlessSwitch(generation,
-                                                "standby-software-decoder");
-                                    }
-                                });
+                                LOG.i("echo-live-seamless-standby-decoder-initialized decoder="
+                                        + decoderName
+                                        + ", software="
+                                        + standbyExoPlayer.isUsingSoftwareVideoDecoder()
+                                        + ", action=wait-for-first-frame");
                             }
                         });
             } else {
@@ -2069,16 +2058,12 @@ public class LivePlayActivity extends BaseActivity {
             fallbackPendingSeamlessSwitch(generation, "standby-decoder-unknown");
             return;
         }
-        if (standbyExoPlayer.isUsingSoftwareVideoDecoder()) {
-            String decoderName = standbyExoPlayer.getVideoDecoderName();
-            LOG.i("echo-live-seamless-standby-software-decoder decoder=" + decoderName
-                    + ", action=release-standby-and-restart-main-hardware");
-            fallbackPendingSeamlessSwitch(generation, "standby-software-decoder");
-            return;
-        }
-
+        boolean softwareDecoder = standbyExoPlayer.isUsingSoftwareVideoDecoder();
+        String decoderName = standbyExoPlayer.getVideoDecoderName();
         LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
-                + ", action=promote-hardware-standby-player");
+                + ", decoder=" + decoderName
+                + ", software=" + softwareDecoder
+                + ", action=promote-standby-player");
         // The standby decoder has been verified. Detach the Activity callback
         // before changing player roles so the promoted player cannot retain a
         // stale standby-switch listener.
