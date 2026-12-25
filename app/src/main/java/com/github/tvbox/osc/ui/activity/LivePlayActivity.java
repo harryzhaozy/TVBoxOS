@@ -119,6 +119,7 @@ import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
 import xyz.doikki.videoplayer.render.TextureRenderViewFactory;
 import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
+import com.github.tvbox.osc.player.ExoPlayer;
 
 /**
  * @author pj567
@@ -2013,6 +2014,12 @@ public class LivePlayActivity extends BaseActivity {
         oldVideoView.setVideoController(null);
         newVideoView.setVideoController(liveController);
         mVideoView = newVideoView;
+        // The first standby instance was created with standby-only monitoring
+        // disabled. It is now the active live player and must start watchdogs.
+        xyz.doikki.videoplayer.player.AbstractPlayer promotedPlayer = newVideoView.getMediaPlayer();
+        if (promotedPlayer instanceof ExoPlayer) {
+            ((ExoPlayer) promotedPlayer).activateLivePlayback();
+        }
 
         oldVideoView.release();
         oldVideoView.setAlpha(0f);
