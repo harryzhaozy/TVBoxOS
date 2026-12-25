@@ -409,9 +409,26 @@ public class ExoPlayer extends ExoMediaPlayer {
                 public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
                         throws MediaCodecUtil.DecoderQueryException {
                     if (MimeTypes.AUDIO_AAC.equalsIgnoreCase(mimeType)
-                            || "audio/mp4a-latm".equalsIgnoreCase(mimeType)) {
-                        LOG.i("echo-exo-live-aac-latm-use-ffmpeg mime=" + mimeType);
-                        return Collections.emptyList();
+                            || "audio/mp4a-latm".equalsIgnoreCase(mimeType)
+                            || "audio/aac-latm".equalsIgnoreCase(mimeType)) {
+                        // Match mytv's verified path on this Android TV: prefer the platform Google
+                        // software AAC decoder, but retain every other decoder as a fallback.
+                        // ExoPlayer 2.19.1 has no PREFER_SOFTWARE selector, so order the list directly.
+                        List<MediaCodecInfo> available =
+                                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                        List<MediaCodecInfo> ordered = new ArrayList<>();
+                        for (MediaCodecInfo decoder : available) {
+                            if ("OMX.google.aac.decoder".equalsIgnoreCase(decoder.name)) {
+                                ordered.add(decoder);
+                            }
+                        }
+                        for (MediaCodecInfo decoder : available) {
+                            if (!"OMX.google.aac.decoder".equalsIgnoreCase(decoder.name)) {
+                                ordered.add(decoder);
+                            }
+                        }
+                        LOG.i("echo-exo-live-aac-latm-decoder-order mime=" + mimeType + ", decoders=" + ordered);
+                        return ordered;
                     }
                     return MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
                 }
