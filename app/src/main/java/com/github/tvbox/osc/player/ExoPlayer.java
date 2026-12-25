@@ -44,6 +44,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
     private final boolean standbyPlayer;
+    private boolean activeLivePlayback;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
     private boolean defaultSubtitleTrackSelected;
@@ -138,21 +139,16 @@ public class ExoPlayer extends ExoMediaPlayer {
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
         super(context);
         standbyPlayer = isStandbyPlayer;
+        activeLivePlayback = !isStandbyPlayer;
+        // A seamless-switch standby player becomes the main player after its
+        // first frame. Use the same live buffering policy so it does not keep
+        // the reduced standby buffer limits after promotion.
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
-        if (isStandbyPlayer) {
-            // The standby player only needs enough data to reach its first rendered frame.
-            // Keep its allocation bounded while the active player continues decoding.
-            loadControlBuilder
-                    .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
-                    .setTargetBufferBytes(12 * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(false);
-        } else {
-            loadControlBuilder.setBufferDurationsMs(
-                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                    isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
-        }
+        loadControlBuilder.setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         setLoadControl(loadControlBuilder.build());
         setRenderersFactory(buildRenderersFactory(context));
         memory = AudioTrackMemory.getInstance(context);
@@ -259,8 +255,17 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
 
+    /**
+     * Called when a seamless-switch standby player becomes the visible main player.
+     */
+    public void activateLivePlayback() {
+        activeLivePlayback = true;
+        scheduleLiveVideoStallCheck();
+        scheduleLiveBufferingRecovery();
+    }
+
     private boolean shouldCheckLiveVideoOutput() {
-        return !standbyPlayer && mInternalPlayer != null && mMediaSource != null
+        return activeLivePlayback && mInternalPlayer != null && mMediaSource != null
                 && mInternalPlayer.getPlaybackState() == Player.STATE_READY
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
@@ -269,7 +274,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     private boolean shouldCheckLiveBuffering() {
-        return !standbyPlayer && liveVideoFirstFrameRendered
+        return activeLivePlayback && liveVideoFirstFrameRendered
                 && mInternalPlayer != null && mMediaSource != null
                 && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
                 && mInternalPlayer.getPlayWhenReady()
@@ -286,7 +291,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     private void recoverLivePlaybackOnce() {
-        if (liveVideoRecoveryAttempted || standbyPlayer || mInternalPlayer == null || mMediaSource == null) {
+        if (liveVideoRecoveryAttempted || !activeLivePlayback || mInternalPlayer == null || mMediaSource == null) {
             return;
         }
         liveVideoRecoveryAttempted = true;
