@@ -1,13 +1,9 @@
 name: One-time Media3 migration
 
 on:
-  pull_request:
+  push:
     branches:
-      - main
-    types:
-      - opened
-      - synchronize
-      - reopened
+      - media3-migration
 
 permissions:
   contents: write
@@ -86,7 +82,7 @@ jobs:
           s = s.replace("DefaultTrackSelector.SelectionOverride override =\n                    new DefaultTrackSelector.SelectionOverride(groupIndex, trackIndex);", "")
           s = s.replace("builder.clearSelectionOverrides(rendererIndex);\n            builder.setSelectionOverride(rendererIndex, groups, override);",
                         "builder.clearOverridesOfType(mappedInfo.getRendererType(rendererIndex));\n            builder.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(groups.get(groupIndex), trackIndex));")
-          if "setSelectionOverride(" in s or "SelectionOverride" in s:
+          if "setSelectionOverride(" in s or "DefaultTrackSelector.SelectionOverride" in s:
               raise SystemExit("Legacy track selection override remains; refusing partial build")
           p.write_text(s)
 
@@ -103,11 +99,15 @@ jobs:
       - name: Commit migrated source
         if: always()
         run: |
+          rm -f media3-migration.sh
+          chmod -x ./gradlew || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "[media3-migration-generated] Migrate ExoPlayer 2 to Media3"
+            git fetch origin media3-migration
+            git rebase origin/media3-migration
             git push origin HEAD:media3-migration
           fi
       - name: Report build result
