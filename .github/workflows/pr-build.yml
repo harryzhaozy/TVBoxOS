@@ -1,4 +1,4 @@
-name: PR Debug Build
+name: PR Python32 Debug Build
 
 on:
   push:
@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-java32-debug:
-    name: Build Java32 Debug (minSdk 19)
+  build-python32-debug:
+    name: Build Python32 Debug (armeabi-v7a, minSdk 19)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR source
@@ -36,6 +36,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: Configure Chaquopy Python executable
+        run: echo "PYTHON_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -46,13 +54,13 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleJava32Debug --no-daemon --stacktrace
+          ./gradlew :app:assemblePython32Debug --no-daemon --stacktrace
 
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: TVBox-java32-debug
-          path: app/build/outputs/apk/java32/debug/*.apk
+          name: TVBox-python32-debug
+          path: app/build/outputs/apk/python32/debug/*.apk
           if-no-files-found: error
           retention-days: 7
