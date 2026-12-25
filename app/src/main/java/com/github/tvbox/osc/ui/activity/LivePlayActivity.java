@@ -137,7 +137,7 @@ public class LivePlayActivity extends BaseActivity {
     private String pendingSeamlessUrl;
     private Map<String, String> pendingSeamlessHeaders;
     private Runnable pendingSeamlessTimeout;
-    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 10000L;
+    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 3500L;
     private View switchChannelSnapshotOverlay;
     private ImageView switchChannelSnapshotImage;
     private TextView tvChannelInfo;
@@ -1934,6 +1934,9 @@ public class LivePlayActivity extends BaseActivity {
         pendingSeamlessTimeout = new Runnable() {
             @Override
             public void run() {
+                LOG.i("echo-live-seamless-first-frame-timeout generation=" + generation
+                        + ", timeoutMs=" + LIVE_SEAMLESS_SWITCH_TIMEOUT
+                        + ", action=release-standby-and-use-main-player");
                 fallbackPendingSeamlessSwitch(generation);
             }
         };
@@ -1995,6 +1998,8 @@ public class LivePlayActivity extends BaseActivity {
                 || standbyVideoView == null || mVideoView == null) {
             return;
         }
+        LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
+                + ", action=promote-standby-player");
 
         VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
         VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> newVideoView = standbyVideoView;
@@ -2038,6 +2043,8 @@ public class LivePlayActivity extends BaseActivity {
 
     private void fallbackPendingSeamlessSwitch(long generation) {
         if (!seamlessSwitchPending || generation != seamlessSwitchGeneration) return;
+        LOG.i("echo-live-seamless-fallback generation=" + generation
+                + ", reason=standby-not-ready");
 
         String url = pendingSeamlessUrl;
         Map<String, String> headers = pendingSeamlessHeaders == null
