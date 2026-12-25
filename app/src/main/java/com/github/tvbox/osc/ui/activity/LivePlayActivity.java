@@ -1950,7 +1950,7 @@ public class LivePlayActivity extends BaseActivity {
     private void ensureStandbyVideoView() {
         if (standbyVideoView == null) {
             standbyVideoView = new VideoView<>(this);
-            ((VideoView) standbyVideoView).setPlayerFactory(ExoMediaPlayerFactory.create(true));
+            ((VideoView) standbyVideoView).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
             standbyVideoView.setRenderViewFactory(TextureRenderViewFactory.create());
             standbyVideoView.setEnableAudioFocus(false);
             standbyVideoView.setProgressManager(null);
