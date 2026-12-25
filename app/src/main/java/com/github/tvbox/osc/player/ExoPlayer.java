@@ -298,8 +298,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 && mInternalPlayer != null && mMediaSource != null
                 && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
                 && mInternalPlayer.getPlayWhenReady()
-                && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-;
+                && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE;
     }
 
     private void scheduleLiveBufferingRecovery() {
