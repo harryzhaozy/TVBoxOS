@@ -50,6 +50,9 @@ jobs:
             echo "chaquopy.applicationId=com.github.tvbox.osc.jun"
           } > local.properties
 
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
       - name: Print build tool versions
         run: |
           java -version
@@ -58,7 +61,6 @@ jobs:
 
       - name: Build Python32 debug APK with diagnostic logging
         run: |
-          chmod +x ./gradlew
           ./gradlew :app:assemblePython32Debug --no-daemon --stacktrace --console=plain --info --warning-mode all
 
       - name: Upload Python32 debug APK
