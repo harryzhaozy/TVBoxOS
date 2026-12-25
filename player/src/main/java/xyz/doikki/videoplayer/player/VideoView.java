@@ -114,6 +114,8 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      */
     protected List<OnStateChangeListener> mOnStateChangeListeners;
 
+    private Runnable mOnRenderedFirstFrameListener;
+
     /**
      * 进度管理器，设置之后播放器会记录播放进度，以便下次播放恢复进度
      */
@@ -622,6 +624,24 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
                 if (mRenderView != null) mRenderView.setVideoRotation(extra);
                 break;
         }
+    }
+
+    /**
+     * A real video frame has been rendered by the underlying player.
+     */
+    @Override
+    public void onRenderedFirstFrame() {
+        Runnable listener = mOnRenderedFirstFrameListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
+    /**
+     * Sets a one-shot or persistent callback for the first rendered video frame.
+     */
+    public void setOnRenderedFirstFrameListener(Runnable listener) {
+        mOnRenderedFirstFrameListener = listener;
     }
 
     /**
