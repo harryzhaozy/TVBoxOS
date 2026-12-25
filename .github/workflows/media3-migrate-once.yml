@@ -113,7 +113,7 @@ jobs:
       - name: Commit migrated source
         if: always()
         run: |
-          rm -f media3-migration.sh
+          rm -f media3-migration.sh .media3-migration-trigger* .github/workflows/media3-migrate-once.yml
           chmod -x ./gradlew || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
