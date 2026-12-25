@@ -99,7 +99,8 @@ public class ExoPlayer extends ExoMediaPlayer {
             // Keep its allocation bounded while the active player continues decoding.
             loadControlBuilder
                     .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
-                    .setTargetBufferBytes(12 * 1024 * 1024);
+                    .setTargetBufferBytes(12 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(false);
         } else {
             loadControlBuilder.setBufferDurationsMs(
                     DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
