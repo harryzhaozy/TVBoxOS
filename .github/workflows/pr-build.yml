@@ -1,9 +1,6 @@
 name: PR Python32 Debug Build
 
 on:
-  push:
-    branches:
-      - fix-live-iptv-rebuffer
   pull_request:
     branches:
       - main
