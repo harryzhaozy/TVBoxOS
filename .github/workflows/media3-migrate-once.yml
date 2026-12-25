@@ -47,16 +47,16 @@ jobs:
           p = Path("player/build.gradle")
           s = p.read_text().replace(":1.1.1", ":1.3.1")
           s = s.replace("androidx.media3:media-datasource:1.3.1", "androidx.media3:media3-datasource:1.3.1")
-          s = re.sub(r'^\\s*api\\s+["\\']org\\.jellyfin\\.exoplayer:exoplayer-ffmpeg-extension:[^"\\']+["\\']\\s*\\n', '', s, flags=re.M)
+          s = "\\n".join(line for line in s.splitlines() if "org.jellyfin.exoplayer:exoplayer-ffmpeg-extension" not in line)
           anchor = 'api "androidx.media3:media3-exoplayer:1.3.1"'
           if anchor not in s:
               raise SystemExit("Media3 exoplayer dependency not found")
           if 'androidx.media3:media3-ffmpeg-decoder:1.3.1+1' not in s:
-              s = s.replace(anchor, anchor + '\\n    api "org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1"')
+              s = s.replace(anchor, anchor + '\n    api "org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1"')
           if 'androidx.media3:media3-database:1.3.1' not in s:
-              s = s.replace(anchor, anchor + '\\n    api "androidx.media3:media3-database:1.3.1"')
+              s = s.replace(anchor, anchor + '\n    api "androidx.media3:media3-database:1.3.1"')
           s = s.replace("api 'xyz.doikki.android.dkplayer:dkplayer-ui:3.3.5'",
-                        "api('xyz.doikki.android.dkplayer:dkplayer-ui:3.3.5') {\\n        exclude group: 'com.google.android.exoplayer'\\n    }")
+                        "api('xyz.doikki.android.dkplayer:dkplayer-ui:3.3.5') {\n        exclude group: 'com.google.android.exoplayer'\n    }")
           p.write_text(s)
 
           # Map legacy ExoPlayer packages to the actual Media3 module packages.
