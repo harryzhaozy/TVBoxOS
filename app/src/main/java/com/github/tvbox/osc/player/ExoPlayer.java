@@ -159,7 +159,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         }
         setLoadControl(loadControlBuilder.build());
-        setRenderersFactory(buildRenderersFactory(context, isLivePlayback, isStandbyPlayer));
+        setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
         memory = AudioTrackMemory.getInstance(context);
     }
 
@@ -388,17 +388,14 @@ public class ExoPlayer extends ExoMediaPlayer {
         bufferingHandler = null;
     }
 
-    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
+    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
                 return internalSubtitleDelayUs;
             }
         })
-                // A standby decoder must not silently fall back to software H.264 when the
-                // hardware decoder is busy: fail the preload so LivePlayActivity can
-                // release the old player and retry with the hardware decoder available.
-                .setEnableDecoderFallback(!isStandbyPlayer)
+                .setEnableDecoderFallback(true)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         if (isLivePlayback) {
             // On the tested Android TV, mytv successfully decodes AAC-LATM with
