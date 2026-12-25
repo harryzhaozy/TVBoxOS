@@ -1941,6 +1941,12 @@ public class LivePlayActivity extends BaseActivity {
 
         try {
             standby.start();
+            // A reused former main player may have an active watchdog. Disable
+            // it while this view is loading the next channel in the background.
+            xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = standby.getMediaPlayer();
+            if (standbyPlayer instanceof ExoPlayer) {
+                ((ExoPlayer) standbyPlayer).deactivateLivePlayback();
+            }
             return true;
         } catch (Throwable error) {
             fallbackPendingSeamlessSwitch(generation);
