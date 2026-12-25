@@ -1,9 +1,13 @@
 name: One-time Media3 migration
 
 on:
-  push:
+  pull_request:
     branches:
-      - media3-migration
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
 
 permissions:
   contents: write
