@@ -174,7 +174,7 @@ public class ExoPlayer extends ExoMediaPlayer {
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_READY) {
                     defaultSubtitleTrackSelectionClosed = true;
-                    vodPlaybackReady = !mInternalPlayer.isCurrentMediaItemLive()
+                    vodPlaybackReady = !activeLivePlayback && !mInternalPlayer.isCurrentMediaItemLive()
                             && mInternalPlayer.isCurrentMediaItemSeekable() && mInternalPlayer.getDuration() > 0;
                     if (bufferingRecoveryAttempted && bufferingRecoveryReadyPosition == C.TIME_UNSET) {
                         bufferingRecoveryReadyPosition = mInternalPlayer.getCurrentPosition();
@@ -233,7 +233,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-                && !mInternalPlayer.isCurrentMediaItemLive();
+                && !activeLivePlayback && !mInternalPlayer.isCurrentMediaItemLive();
     }
 
     private void scheduleBufferingCheck() {
@@ -266,6 +266,7 @@ public class ExoPlayer extends ExoMediaPlayer {
      */
     public void deactivateLivePlayback() {
         activeLivePlayback = false;
+        vodPlaybackReady = false;
         if (bufferingHandler != null) {
             bufferingHandler.removeCallbacks(liveVideoStallCheck);
             bufferingHandler.removeCallbacks(liveBufferingRecovery);
@@ -278,6 +279,8 @@ public class ExoPlayer extends ExoMediaPlayer {
      */
     public void activateLivePlayback() {
         activeLivePlayback = true;
+        vodPlaybackReady = false;
+        if (bufferingHandler != null) bufferingHandler.removeCallbacks(bufferingTimeout);
         scheduleLiveVideoStallCheck();
         scheduleLiveBufferingRecovery();
     }
@@ -287,7 +290,6 @@ public class ExoPlayer extends ExoMediaPlayer {
                 && mInternalPlayer.getPlaybackState() == Player.STATE_READY
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-                && mInternalPlayer.isCurrentMediaItemLive()
                 && mInternalPlayer.getVideoFormat() != null;
     }
 
@@ -297,7 +299,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-                && mInternalPlayer.isCurrentMediaItemLive();
+;
     }
 
     private void scheduleLiveBufferingRecovery() {
