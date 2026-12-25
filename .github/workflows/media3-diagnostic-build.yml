@@ -11,7 +11,7 @@ permissions:
 # Reuse PR #5's concurrency group so this diagnostic run supersedes
 # the stalled PR build without starting another copy of the old workflow.
 concurrency:
-  group: pr-debug-build-5
+  group: media3-diagnostic-build
   cancel-in-progress: true
 
 jobs:
