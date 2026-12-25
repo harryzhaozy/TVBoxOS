@@ -82,8 +82,9 @@ public class ExoPlayer extends ExoMediaPlayer {
                     && liveVideoLastRenderedAt > 0
                     && now - liveVideoLastRenderedAt >= LIVE_VIDEO_STALL_TIMEOUT_MS) {
                 liveVideoRecoveryAttempted = true;
-                long position = mInternalPlayer.getCurrentPosition();
-                mInternalPlayer.setMediaSource(mMediaSource, position);
+                // A live window may have moved since the last rendered frame. Use the
+                // source's default live position rather than seeking to a stale position.
+                mInternalPlayer.setMediaSource(mMediaSource, C.TIME_UNSET);
                 mInternalPlayer.prepare();
                 mInternalPlayer.setPlayWhenReady(true);
                 resetLiveVideoStallSample();
