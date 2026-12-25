@@ -43,6 +43,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
+    private final boolean standbyPlayer;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
     private boolean defaultSubtitleTrackSelected;
@@ -131,6 +132,7 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
         super(context);
+        standbyPlayer = isStandbyPlayer;
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
         if (isStandbyPlayer) {
             // The standby player only needs enough data to reach its first rendered frame.
@@ -243,7 +245,7 @@ public class ExoPlayer extends ExoMediaPlayer {
 
 
     private boolean shouldCheckLiveVideoOutput() {
-        return mInternalPlayer != null && mMediaSource != null
+        return !standbyPlayer && mInternalPlayer != null && mMediaSource != null
                 && mInternalPlayer.getPlaybackState() == Player.STATE_READY
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
