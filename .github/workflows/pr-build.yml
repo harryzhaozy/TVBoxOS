@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build-python32-debug:
     name: Build Python32 Debug (armeabi-v7a, minSdk 19)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout PR source
         uses: actions/checkout@v4
