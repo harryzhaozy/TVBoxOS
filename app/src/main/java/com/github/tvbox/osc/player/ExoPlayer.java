@@ -84,20 +84,31 @@ public class ExoPlayer extends ExoMediaPlayer {
     };
 
     public ExoPlayer(Context context) {
-        this(context, false);
+        this(context, false, false);
     }
 
     public ExoPlayer(Context context, boolean isLivePlayback) {
+        this(context, isLivePlayback, false);
+    }
+
+    public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
         super(context);
-        setLoadControl(new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                        isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
-                .build());
+        DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
+        if (isStandbyPlayer) {
+            // The standby player only needs enough data to reach its first rendered frame.
+            // Keep its allocation bounded while the active player continues decoding.
+            loadControlBuilder
+                    .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+                    .setTargetBufferBytes(12 * 1024 * 1024);
+        } else {
+            loadControlBuilder.setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        }
+        setLoadControl(loadControlBuilder.build());
         setRenderersFactory(buildRenderersFactory(context));
-        LOG.i("echo-exo-low-memory-load-control");
         memory = AudioTrackMemory.getInstance(context);
     }
 
