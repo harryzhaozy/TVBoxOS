@@ -2079,6 +2079,10 @@ public class LivePlayActivity extends BaseActivity {
 
         LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
                 + ", action=promote-hardware-standby-player");
+        // The standby decoder has been verified. Detach the Activity callback
+        // before changing player roles so the promoted player cannot retain a
+        // stale standby-switch listener.
+        standbyExoPlayer.setOnVideoDecoderInitializedListener(null);
         VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
         boolean oldMuted = oldVideoView.isMute();
 
