@@ -205,6 +205,10 @@ public abstract class AbstractPlayer {
 
         void onVideoSizeChanged(int width, int height);
 
+        /** Called after the video renderer has output its first frame. */
+        default void onRenderedFirstFrame() {
+        }
+
     }
 
 }
