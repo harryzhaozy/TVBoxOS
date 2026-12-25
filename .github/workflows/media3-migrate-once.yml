@@ -61,6 +61,7 @@ jobs:
 
           # Map legacy ExoPlayer packages to the actual Media3 module packages.
           mappings = [
+              ("com.google.android.exoplayer2.ui.SubtitleView", "androidx.media3.ui.SubtitleView"),
               ("com.google.android.exoplayer2.source.hls", "androidx.media3.exoplayer.hls"),
               ("com.google.android.exoplayer2.source.dash", "androidx.media3.exoplayer.dash"),
               ("com.google.android.exoplayer2.source.rtsp", "androidx.media3.exoplayer.rtsp"),
