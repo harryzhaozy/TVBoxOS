@@ -22,6 +22,7 @@ public class HawkConfig {
     public static final String PLAY_TYPE = "play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo
     public static final String LIVE_PLAYER_EXO_MIGRATED = "live_player_exo_migrated";
+    public static final String LIVE_PLAYER_EXO_MIGRATED_V2 = "live_player_exo_migrated_v2";
     public static final String PLAY_RENDER = "play_render"; //0 texture 2
     public static final String PLAY_SCALE = "play_scale"; //0 texture 2
     public static final String LIVE_PLAY_SCALE = "live_play_scale";
