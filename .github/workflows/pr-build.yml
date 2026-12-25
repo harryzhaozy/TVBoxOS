@@ -39,6 +39,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Configure Android and Chaquopy build properties
+        run: |
+          printf 'sdk.dir=%s\nchaquopy.applicationId=com.github.tvbox.osc.jun\n' "$ANDROID_HOME" > local.properties
+
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
