@@ -31,7 +31,6 @@ import com.google.android.exoplayer2.trackselection.MappingTrackSelector;
 import com.google.android.exoplayer2.util.MimeTypes;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -399,11 +398,9 @@ public class ExoPlayer extends ExoMediaPlayer {
                 .setEnableDecoderFallback(true)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         if (isLivePlayback) {
-            // Some older Amlogic devices expose AAC-LATM through a hardware decoder that can
-            // compete with the AVC decoder for scarce OMX resources. Route live AAC-LATM to the
-            // bundled FFmpeg renderer instead; keep platform decoders for MPEG-L2 and all other
-            // formats. With the platform AAC decoder hidden, EXTENSION_RENDERER_MODE_ON lets the
-            // FFmpeg renderer handle this MIME type when it reports support.
+            // On the tested Android TV, mytv successfully decodes AAC-LATM with
+            // OMX.google.aac.decoder. Prefer that software MediaCodec for live LATM while keeping
+            // the other platform decoders as fallbacks; do not hide the platform AAC decoder.
             factory.setMediaCodecSelector(new MediaCodecSelector() {
                 @Override
                 public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
