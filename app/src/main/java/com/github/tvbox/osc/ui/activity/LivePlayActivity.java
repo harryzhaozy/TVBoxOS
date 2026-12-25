@@ -10,6 +10,7 @@ import android.animation.ObjectAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.CountDownTimer;
 import android.os.Handler;
@@ -116,6 +117,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
+import xyz.doikki.videoplayer.render.TextureRenderViewFactory;
+import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
 
 /**
  * @author pj567
@@ -125,6 +128,15 @@ import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
 public class LivePlayActivity extends BaseActivity {
     public static Context context;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
+    private FrameLayout liveRoot;
+    private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standbyVideoView;
+    private LiveController liveController;
+    private boolean seamlessSwitchPending = false;
+    private long seamlessSwitchGeneration = 0L;
+    private String pendingSeamlessUrl;
+    private Map<String, String> pendingSeamlessHeaders;
+    private Runnable pendingSeamlessTimeout;
+    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 10000L;
     private View switchChannelSnapshotOverlay;
     private ImageView switchChannelSnapshotImage;
     private TextView tvChannelInfo;
@@ -263,6 +275,7 @@ public class LivePlayActivity extends BaseActivity {
         epgStringAddress = getConfiguredEpgAddress();
 
         setLoadSir(findViewById(R.id.live_root));
+        liveRoot = findViewById(R.id.live_root);
         mVideoView = findViewById(R.id.mVideoView);
         switchChannelSnapshotOverlay = findViewById(R.id.switchChannelSnapshotOverlay);
         switchChannelSnapshotImage = findViewById(R.id.switchChannelSnapshotImage);
@@ -1342,6 +1355,9 @@ public class LivePlayActivity extends BaseActivity {
     protected void onPause() {
         super.onPause();
         if (mVideoView != null && !exitingLivePlay) {
+            if (seamlessSwitchPending) {
+                fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
+            }
             mVideoView.pause();
         }
     }
@@ -1351,6 +1367,14 @@ public class LivePlayActivity extends BaseActivity {
         super.onDestroy();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
         hideSwitchChannelSnapshot();
+        cancelPendingSeamlessSwitch();
+        if (standbyVideoView != null) {
+            standbyVideoView.release();
+            if (standbyVideoView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) standbyVideoView.getParent()).removeView(standbyVideoView);
+            }
+            standbyVideoView = null;
+        }
         if (mVideoView != null) {
             mVideoView.release();
             mVideoView = null;
@@ -1805,6 +1829,9 @@ public class LivePlayActivity extends BaseActivity {
         if (groupChannels == null || groupChannels.isEmpty() || liveChannelIndex < 0 || liveChannelIndex >= groupChannels.size()) {
             return false;
         }
+        if (seamlessSwitchPending) {
+            cancelPendingSeamlessSwitch();
+        }
         boolean showPreviousFrame = currentLiveChannelItem != null && mVideoView != null && mVideoView.isPlaying();
         int previousLivePlayerType = livePlayerManager.getLivePlayerType();
         allowLiveSwitchPlayer = true;
@@ -1830,26 +1857,217 @@ public class LivePlayActivity extends BaseActivity {
         backcontroller.setVisibility(View.GONE);
         ll_right_top_huikan.setVisibility(View.GONE);
         if(mVideoView!=null){
-            if(liveChannelHeader()!=null)LOG.i("echo-"+liveChannelHeader().toString());
-            boolean reusePlayer = canReusePlayer(previousLivePlayerType);
+            Map<String, String> headers = liveChannelHeader();
+            if(headers!=null)LOG.i("echo-"+headers.toString());
+            String liveUrl = currentLiveChannelItem.getUrl();
+            if (tryStartSeamlessSwitch(liveUrl, headers, showPreviousFrame, previousLivePlayerType)) {
+                showResolutionAfterChannelSwitch();
+                loadEpgAfterChannelStarted();
+                return true;
+            }
             if (showPreviousFrame) {
                 showSwitchChannelSnapshot();
             } else {
                 hideSwitchChannelSnapshot();
             }
-            String liveUrl = currentLiveChannelItem.getUrl();
+            boolean reusePlayer = canReusePlayer(previousLivePlayerType);
             if (reusePlayer) {
-                mVideoView.setUrl(liveUrl, liveChannelHeader());
+                mVideoView.setUrl(liveUrl, headers);
                 mVideoView.replay(true);
             } else {
                 mVideoView.release();
-                mVideoView.setUrl(liveUrl,liveChannelHeader());
+                mVideoView.setUrl(liveUrl, headers);
                 mVideoView.start();
             }
             showResolutionAfterChannelSwitch();
         }
         loadEpgAfterChannelStarted();
         return true;
+    }
+
+    /**
+     * Start the target channel on a muted TextureView-backed ExoPlayer while
+     * the current SurfaceView/player remains visible. TextureView is used for
+     * the standby slot because it can be alpha-hidden while still decoding.
+     */
+    private boolean tryStartSeamlessSwitch(String url, Map<String, String> headers,
+                                           boolean showPreviousFrame, int previousPlayerType) {
+        if (TextUtils.isEmpty(url) || liveRoot == null || mVideoView == null
+                || !showPreviousFrame || previousPlayerType != 2
+                || livePlayerManager.getLivePlayerType() != 2
+                || isSHIYI || isBack || exitingLivePlay || !mVideoView.isPlaying()) {
+            return false;
+        }
+
+        ensureStandbyVideoView();
+        if (standbyVideoView == null) return false;
+
+        final long generation = ++seamlessSwitchGeneration;
+        seamlessSwitchPending = true;
+        pendingSeamlessUrl = url;
+        pendingSeamlessHeaders = headers == null ? null : new HashMap<>(headers);
+
+        final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
+        standby.release();
+        standby.setRenderViewFactory(TextureRenderViewFactory.create());
+        standby.setPlayerBackgroundColor(Color.TRANSPARENT);
+        standby.setAlpha(0f);
+        standby.setVisibility(View.VISIBLE);
+        standby.setMute(true);
+        standby.setUrl(url, pendingSeamlessHeaders);
+        standby.setOnRenderedFirstFrameListener(new Runnable() {
+            @Override
+            public void run() {
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        completeSeamlessSwitch(generation);
+                    }
+                });
+            }
+        });
+
+        if (pendingSeamlessTimeout != null) {
+            mHandler.removeCallbacks(pendingSeamlessTimeout);
+        }
+        pendingSeamlessTimeout = new Runnable() {
+            @Override
+            public void run() {
+                fallbackPendingSeamlessSwitch(generation);
+            }
+        };
+        mHandler.postDelayed(pendingSeamlessTimeout, LIVE_SEAMLESS_SWITCH_TIMEOUT);
+
+        try {
+            standby.start();
+            return true;
+        } catch (Throwable error) {
+            fallbackPendingSeamlessSwitch(generation);
+            return true;
+        }
+    }
+
+    private void ensureStandbyVideoView() {
+        if (standbyVideoView == null) {
+            standbyVideoView = new VideoView<>(this);
+            ((VideoView) standbyVideoView).setPlayerFactory(ExoMediaPlayerFactory.create(true));
+            standbyVideoView.setRenderViewFactory(TextureRenderViewFactory.create());
+            standbyVideoView.setEnableAudioFocus(false);
+            standbyVideoView.setProgressManager(null);
+            standbyVideoView.setPlayerBackgroundColor(Color.TRANSPARENT);
+            standbyVideoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
+            standbyVideoView.addOnStateChangeListener(new VideoView.SimpleOnStateChangeListener() {
+                @Override
+                public void onPlayStateChanged(int playState) {
+                    if (seamlessSwitchPending
+                            && (playState == VideoView.STATE_ERROR
+                            || playState == VideoView.STATE_PLAYBACK_COMPLETED)) {
+                        fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
+                    }
+                }
+            });
+        }
+
+        ViewGroup parent = (ViewGroup) standbyVideoView.getParent();
+        if (parent != null) {
+            parent.removeView(standbyVideoView);
+        }
+        int insertAt = switchChannelSnapshotOverlay == null
+                ? liveRoot.getChildCount()
+                : liveRoot.indexOfChild(switchChannelSnapshotOverlay);
+        if (insertAt < 0) insertAt = liveRoot.getChildCount();
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        liveRoot.addView(standbyVideoView, insertAt, params);
+        standbyVideoView.setAlpha(0f);
+        standbyVideoView.setVisibility(View.INVISIBLE);
+    }
+
+    private void completeSeamlessSwitch(long generation) {
+        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration
+                || standbyVideoView == null || mVideoView == null) {
+            return;
+        }
+
+        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
+        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> newVideoView = standbyVideoView;
+        boolean oldMuted = oldVideoView.isMute();
+
+        if (!oldVideoView.isPlaying()) {
+            newVideoView.pause();
+        }
+        newVideoView.setMute(oldMuted);
+        newVideoView.setAlpha(1f);
+        newVideoView.setVisibility(View.VISIBLE);
+
+        if (pendingSeamlessTimeout != null) {
+            mHandler.removeCallbacks(pendingSeamlessTimeout);
+            pendingSeamlessTimeout = null;
+        }
+        seamlessSwitchPending = false;
+        pendingSeamlessUrl = null;
+        pendingSeamlessHeaders = null;
+        newVideoView.setOnRenderedFirstFrameListener(null);
+
+        // Move the single controller to the new active view before releasing A.
+        oldVideoView.setVideoController(null);
+        newVideoView.setVideoController(liveController);
+        mVideoView = newVideoView;
+
+        oldVideoView.release();
+        oldVideoView.setAlpha(0f);
+        oldVideoView.setVisibility(View.INVISIBLE);
+        standbyVideoView = oldVideoView;
+
+        hideSwitchChannelSnapshot();
+        showResolutionAfterChannelSwitch();
+    }
+
+    private void fallbackPendingSeamlessSwitch(long generation) {
+        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration) return;
+
+        String url = pendingSeamlessUrl;
+        Map<String, String> headers = pendingSeamlessHeaders == null
+                ? null : new HashMap<>(pendingSeamlessHeaders);
+        seamlessSwitchPending = false;
+        pendingSeamlessUrl = null;
+        pendingSeamlessHeaders = null;
+        if (pendingSeamlessTimeout != null) {
+            mHandler.removeCallbacks(pendingSeamlessTimeout);
+            pendingSeamlessTimeout = null;
+        }
+
+        if (standbyVideoView != null) {
+            standbyVideoView.setOnRenderedFirstFrameListener(null);
+            standbyVideoView.release();
+            standbyVideoView.setAlpha(0f);
+            standbyVideoView.setVisibility(View.INVISIBLE);
+        }
+        if (TextUtils.isEmpty(url) || mVideoView == null) return;
+
+        showSwitchChannelSnapshot();
+        mVideoView.release();
+        mVideoView.setUrl(url, headers);
+        mVideoView.start();
+        showResolutionAfterChannelSwitch();
+    }
+
+    private void cancelPendingSeamlessSwitch() {
+        if (!seamlessSwitchPending) return;
+        ++seamlessSwitchGeneration;
+        seamlessSwitchPending = false;
+        pendingSeamlessUrl = null;
+        pendingSeamlessHeaders = null;
+        if (pendingSeamlessTimeout != null) {
+            mHandler.removeCallbacks(pendingSeamlessTimeout);
+            pendingSeamlessTimeout = null;
+        }
+        if (standbyVideoView != null) {
+            standbyVideoView.setOnRenderedFirstFrameListener(null);
+            standbyVideoView.release();
+            standbyVideoView.setAlpha(0f);
+            standbyVideoView.setVisibility(View.INVISIBLE);
+        }
     }
 
     private boolean canReusePlayer(int previousLivePlayerType) {
@@ -2254,6 +2472,7 @@ public class LivePlayActivity extends BaseActivity {
         // TextureView composition path and gives MediaCodec a direct surface.
         mVideoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
         LiveController controller = new LiveController(this);
+        liveController = controller;
         controller.setListener(new LiveController.LiveControlListener() {
             @Override
             public boolean singleTap() {
