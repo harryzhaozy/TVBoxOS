@@ -675,6 +675,14 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
+     * Returns the current playback engine, or null before the player is initialized.
+     */
+    @Nullable
+    public P getMediaPlayer() {
+        return mMediaPlayer;
+    }
+
+    /**
      * 获取当前的播放状态
      */
     public int getCurrentPlayState() {
