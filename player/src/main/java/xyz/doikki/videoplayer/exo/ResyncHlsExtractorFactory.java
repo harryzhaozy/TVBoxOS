@@ -7,12 +7,12 @@ import androidx.annotation.Nullable;
 
 import androidx.media3.common.Format;
 import androidx.media3.common.ParserException;
-import com.google.android.exoplayer2.analytics.PlayerId;
-import com.google.android.exoplayer2.extractor.ExtractorInput;
-import com.google.android.exoplayer2.extractor.ExtractorOutput;
-import com.google.android.exoplayer2.source.hls.HlsExtractorFactory;
-import com.google.android.exoplayer2.source.hls.HlsMediaChunkExtractor;
-import com.google.android.exoplayer2.util.TimestampAdjuster;
+import androidx.media3.exoplayer.analytics.PlayerId;
+import androidx.media3.extractor.ExtractorInput;
+import androidx.media3.extractor.ExtractorOutput;
+import androidx.media3.exoplayer.hls.HlsExtractorFactory;
+import androidx.media3.exoplayer.hls.HlsMediaChunkExtractor;
+import androidx.media3.common.util.TimestampAdjuster;
 
 import java.io.IOException;
 import java.util.List;

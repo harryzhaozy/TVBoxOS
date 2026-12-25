@@ -6,8 +6,8 @@ import androidx.annotation.NonNull;
 
 import androidx.media3.common.C;
 import androidx.media3.common.ParserException;
-import com.google.android.exoplayer2.upstream.DefaultLoadErrorHandlingPolicy;
-import com.google.android.exoplayer2.upstream.LoadErrorHandlingPolicy;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
 
 /**
  * HLS切片快速重试，兼容TS同步异常，并保留默认的错误暴露阈值和备用轨道回退。
