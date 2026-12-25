@@ -44,6 +44,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     private PlaybackParameters mSpeedPlaybackParameters;
 
     private boolean mIsPreparing;
+    private boolean mIsLiveStream;
 
     private LoadControl mLoadControl;
     private RenderersFactory mRenderersFactory;
@@ -64,7 +65,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     public void initPlayer() {
         if (mLoadControl == null) {
             mLoadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 30_000, 1_000, 3_000)
+                    .setBufferDurationsMs(15_000, 30_000, 1_000, mIsLiveStream ? 1_000 : 3_000)
                     .setTargetBufferBytes(32 * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(false)
                     .setBackBuffer(0, false)
@@ -73,7 +74,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         mInternalPlayer = new SimpleExoPlayer.Builder(
                 mAppContext,
                 mRenderersFactory == null ? mRenderersFactory = new DefaultRenderersFactory(mAppContext).setEnableDecoderFallback(true)  // 启用解码器回退，避免硬件加速问题
-                        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER) : mRenderersFactory,
+                        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON) : mRenderersFactory,
                 mTrackSelector == null ? mTrackSelector = new DefaultTrackSelector(mAppContext) : mTrackSelector,
                 new DefaultMediaSourceFactory(mAppContext),
                 mLoadControl,
@@ -100,6 +101,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     public void setLoadControl(LoadControl loadControl) {
         mLoadControl = loadControl;
+    }
+
+    @Override
+    public void setLiveStream(boolean liveStream) {
+        mIsLiveStream = liveStream;
     }
 
     @Override
@@ -338,6 +344,13 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     private Map<String, String> copyHeaders(Map<String, String> headers) {
         return headers == null ? null : new HashMap<>(headers);
+    }
+
+    @Override
+    public void onRenderedFirstFrame() {
+        if (mPlayerEventListener != null) {
+            mPlayerEventListener.onRenderedFirstFrame();
+        }
     }
 
     @Override

@@ -114,6 +114,8 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      */
     protected List<OnStateChangeListener> mOnStateChangeListeners;
 
+    private Runnable mOnRenderedFirstFrameListener;
+
     /**
      * 进度管理器，设置之后播放器会记录播放进度，以便下次播放恢复进度
      */
@@ -248,9 +250,22 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     protected void initPlayer() {
         mMediaPlayer = mPlayerFactory.createPlayer(getContext());
         mMediaPlayer.setPlayerEventListener(this);
+        mMediaPlayer.setLiveStream(isLiveStreamUrl(mUrl));
         setInitOptions();
         mMediaPlayer.initPlayer();
         setOptions();
+    }
+
+    private boolean isLiveStreamUrl(String url) {
+        if (TextUtils.isEmpty(url)) return false;
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        if ("rtp".equalsIgnoreCase(scheme) || "udp".equalsIgnoreCase(scheme)) {
+            return true;
+        }
+        String path = uri.getPath();
+        // rtp2httpd exposes multicast live streams through /rtp/<group>:<port>.
+        return path != null && path.startsWith("/rtp/");
     }
 
     /**
@@ -612,6 +627,24 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
+     * A real video frame has been rendered by the underlying player.
+     */
+    @Override
+    public void onRenderedFirstFrame() {
+        Runnable listener = mOnRenderedFirstFrameListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
+    /**
+     * Sets a one-shot or persistent callback for the first rendered video frame.
+     */
+    public void setOnRenderedFirstFrameListener(Runnable listener) {
+        mOnRenderedFirstFrameListener = listener;
+    }
+
+    /**
      * 视频播放出错回调
      */
     @Override
@@ -639,6 +672,14 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      */
     public int getCurrentPlayerState() {
         return mCurrentPlayerState;
+    }
+
+    /**
+     * Returns the current playback engine, or null before the player is initialized.
+     */
+    @Nullable
+    public P getMediaPlayer() {
+        return mMediaPlayer;
     }
 
     /**

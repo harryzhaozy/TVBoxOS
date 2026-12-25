@@ -2,6 +2,8 @@ package com.github.tvbox.osc.bean;
 
 import androidx.annotation.NonNull;
 
+import com.github.tvbox.osc.player.ExoPlayer;
+import com.github.tvbox.osc.player.IjkMediaPlayer;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.PlayerHelper;
@@ -17,8 +19,15 @@ public class LivePlayerManager {
     JSONObject currentPlayerConfig;
 
     public void init(VideoView videoView) {
+        // One-time v2 migration: the previous marker may already be true on
+        // installations that still have IJK saved as the live player.
+        // Do not overwrite a user's choice again after this migration.
+        if (!Hawk.get(HawkConfig.LIVE_PLAYER_EXO_MIGRATED_V3, false)) {
+            Hawk.put(HawkConfig.LIVE_PLAY_TYPE, 2);
+            Hawk.put(HawkConfig.LIVE_PLAYER_EXO_MIGRATED_V3, true);
+        }
         try {
-            defaultPlayerConfig.put("pl", Hawk.get(HawkConfig.LIVE_PLAY_TYPE, Hawk.get(HawkConfig.PLAY_TYPE, 2)));
+            defaultPlayerConfig.put("pl", Hawk.get(HawkConfig.LIVE_PLAY_TYPE, 2));
             if (defaultPlayerConfig.optInt("pl", 2) == 0) {
                 defaultPlayerConfig.put("pl", 2);
             }
@@ -32,6 +41,17 @@ public class LivePlayerManager {
     }
 
     public void getDefaultLiveChannelPlayer(VideoView videoView) {
+        // setPlayerFactory only changes the factory; it does not replace an
+        // already-created engine. Release a stale engine before applying the
+        // migrated default so the first channel cannot keep using IJK.
+        if (videoView != null && videoView.getMediaPlayer() != null) {
+            int playerType = defaultPlayerConfig.optInt("pl", 2);
+            Object currentPlayer = videoView.getMediaPlayer();
+            boolean engineMismatch = playerType == 2
+                    ? !(currentPlayer instanceof ExoPlayer)
+                    : playerType == 1 && !(currentPlayer instanceof IjkMediaPlayer);
+            if (engineMismatch) videoView.release();
+        }
         PlayerHelper.updateCfg(videoView, defaultPlayerConfig);
         try {
             currentPlayerConfig = new JSONObject(defaultPlayerConfig.toString());
