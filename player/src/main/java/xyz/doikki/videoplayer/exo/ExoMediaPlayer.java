@@ -347,6 +347,13 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     }
 
     @Override
+    public void onRenderedFirstFrame() {
+        if (mPlayerEventListener != null) {
+            mPlayerEventListener.onRenderedFirstFrame();
+        }
+    }
+
+    @Override
     public void onVideoSizeChanged(VideoSize videoSize) {
         if (mPlayerEventListener != null) {
             mPlayerEventListener.onVideoSizeChanged(videoSize.width, videoSize.height);
