@@ -1910,11 +1910,6 @@ public class LivePlayActivity extends BaseActivity {
 
         final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
         standby.release();
-        // The two VideoViews exchange roles after every seamless switch. Reapply
-        // the standby factory on each use so the background player consistently
-        // disables decoder fallback and can trigger a sequential retry on codec
-        // resource exhaustion.
-        ((VideoView) standby).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
         standby.setRenderViewFactory(TextureRenderViewFactory.create());
         standby.setPlayerBackgroundColor(Color.TRANSPARENT);
         standby.setAlpha(0f);
