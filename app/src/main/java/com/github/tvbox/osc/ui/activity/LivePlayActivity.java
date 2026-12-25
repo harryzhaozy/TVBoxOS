@@ -131,13 +131,15 @@ public class LivePlayActivity extends BaseActivity {
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
     private FrameLayout liveRoot;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standbyVideoView;
+    private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standbyStateListenerView;
+    private VideoView.OnStateChangeListener standbyStateChangeListener;
     private LiveController liveController;
     private boolean seamlessSwitchPending = false;
     private long seamlessSwitchGeneration = 0L;
     private String pendingSeamlessUrl;
     private Map<String, String> pendingSeamlessHeaders;
     private Runnable pendingSeamlessTimeout;
-    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 3500L;
+    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 10000L;
     private View switchChannelSnapshotOverlay;
     private ImageView switchChannelSnapshotImage;
     private TextView tvChannelInfo;
@@ -1369,6 +1371,7 @@ public class LivePlayActivity extends BaseActivity {
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
         hideSwitchChannelSnapshot();
         cancelPendingSeamlessSwitch();
+        detachStandbyStateListener();
         if (standbyVideoView != null) {
             standbyVideoView.release();
             if (standbyVideoView.getParent() instanceof ViewGroup) {
@@ -1966,16 +1969,7 @@ public class LivePlayActivity extends BaseActivity {
             standbyVideoView.setProgressManager(null);
             standbyVideoView.setPlayerBackgroundColor(Color.TRANSPARENT);
             standbyVideoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
-            standbyVideoView.addOnStateChangeListener(new VideoView.SimpleOnStateChangeListener() {
-                @Override
-                public void onPlayStateChanged(int playState) {
-                    if (seamlessSwitchPending
-                            && (playState == VideoView.STATE_ERROR
-                            || playState == VideoView.STATE_PLAYBACK_COMPLETED)) {
-                        fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
-                    }
-                }
-            });
+            attachStandbyStateListener(standbyVideoView);
         }
 
         ViewGroup parent = (ViewGroup) standbyVideoView.getParent();
@@ -1991,6 +1985,40 @@ public class LivePlayActivity extends BaseActivity {
         liveRoot.addView(standbyVideoView, insertAt, params);
         standbyVideoView.setAlpha(0f);
         standbyVideoView.setVisibility(View.INVISIBLE);
+    }
+
+    /**
+     * Keep the error listener attached to whichever VideoView currently has the standby role.
+     * The two VideoViews exchange roles after every successful seamless switch.
+     */
+    private void attachStandbyStateListener(
+            final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> targetView) {
+        if (targetView == null || standbyStateListenerView == targetView) return;
+        if (standbyStateListenerView != null && standbyStateChangeListener != null) {
+            standbyStateListenerView.removeOnStateChangeListener(standbyStateChangeListener);
+        }
+        standbyStateListenerView = targetView;
+        standbyStateChangeListener = new VideoView.SimpleOnStateChangeListener() {
+            @Override
+            public void onPlayStateChanged(int playState) {
+                if (standbyVideoView == targetView
+                        && targetView.getCurrentPlayState() == playState
+                        && seamlessSwitchPending
+                        && (playState == VideoView.STATE_ERROR
+                        || playState == VideoView.STATE_PLAYBACK_COMPLETED)) {
+                    fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
+                }
+            }
+        };
+        targetView.addOnStateChangeListener(standbyStateChangeListener);
+    }
+
+    private void detachStandbyStateListener() {
+        if (standbyStateListenerView != null && standbyStateChangeListener != null) {
+            standbyStateListenerView.removeOnStateChangeListener(standbyStateChangeListener);
+        }
+        standbyStateListenerView = null;
+        standbyStateChangeListener = null;
     }
 
     private void completeSeamlessSwitch(long generation) {
@@ -2036,6 +2064,7 @@ public class LivePlayActivity extends BaseActivity {
         oldVideoView.setAlpha(0f);
         oldVideoView.setVisibility(View.INVISIBLE);
         standbyVideoView = oldVideoView;
+        attachStandbyStateListener(standbyVideoView);
 
         hideSwitchChannelSnapshot();
         showResolutionAfterChannelSwitch();
