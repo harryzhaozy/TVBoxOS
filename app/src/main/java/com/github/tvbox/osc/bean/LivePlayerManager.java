@@ -17,6 +17,14 @@ public class LivePlayerManager {
     JSONObject currentPlayerConfig;
 
     public void init(VideoView videoView) {
+        // Migrate existing installations from IJK to ExoPlayer once.
+        // The migration marker prevents overriding a user's later manual choice.
+        if (!Hawk.get(HawkConfig.LIVE_PLAYER_EXO_MIGRATED, false)) {
+            if (Hawk.get(HawkConfig.LIVE_PLAY_TYPE, 2) == 1) {
+                Hawk.put(HawkConfig.LIVE_PLAY_TYPE, 2);
+            }
+            Hawk.put(HawkConfig.LIVE_PLAYER_EXO_MIGRATED, true);
+        }
         try {
             defaultPlayerConfig.put("pl", Hawk.get(HawkConfig.LIVE_PLAY_TYPE, 2));
             if (defaultPlayerConfig.optInt("pl", 2) == 0) {
