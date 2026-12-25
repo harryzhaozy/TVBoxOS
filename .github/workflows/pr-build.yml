@@ -11,6 +11,7 @@ on:
       - opened
       - synchronize
       - reopened
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,18 +50,66 @@ jobs:
 
       - name: Configure Android and Chaquopy build properties
         run: |
-          printf 'sdk.dir=%s\nchaquopy.applicationId=com.github.tvbox.osc.jun\n' "$ANDROID_HOME" > local.properties
+          printf 'sdk.dir=%s\\nchaquopy.applicationId=com.github.tvbox.osc.jun\\n' "$ANDROID_HOME" > local.properties
 
-      - name: Build debug APK
+      - name: Configure the existing TVBoxOSC signing key
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$RELEASE_STORE_PASSWORD" || { echo "::error::Missing RELEASE_STORE_PASSWORD repository secret"; exit 1; }
+          test -n "$RELEASE_KEY_PASSWORD" || { echo "::error::Missing RELEASE_KEY_PASSWORD repository secret"; exit 1; }
+          cp -f .github/workflows/TVBoxOSC.jks app/TVBoxOSC.jks
+          {
+            echo 'RELEASE_STORE_FILE=./TVBoxOSC.jks'
+            echo 'RELEASE_KEY_ALIAS=TVBoxOSC'
+            echo "RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
+            echo "RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
+          } >> gradle.properties
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("app/build.gradle")
+          content = path.read_text(encoding="utf-8")
+          signing_configs = """    signingConfigs {
+                  if (project.hasProperty("RELEASE_STORE_FILE")) {
+                      myConfig {
+                          storeFile file(RELEASE_STORE_FILE)
+                          storePassword RELEASE_STORE_PASSWORD
+                          keyAlias RELEASE_KEY_ALIAS
+                          keyPassword RELEASE_KEY_PASSWORD
+                          v1SigningEnabled true
+                          v2SigningEnabled true
+                          enableV3Signing = true
+                          enableV4Signing = true
+                      }
+                  }
+              }
+
+          """
+          if "signingConfigs {" not in content:
+              content = content.replace("    defaultConfig {", signing_configs + "    defaultConfig {", 1)
+          for build_type in ("debug", "release"):
+              marker = "        " + build_type + " {"
+              replacement = marker + """
+                      if (project.hasProperty("RELEASE_STORE_FILE")) {
+                          signingConfig signingConfigs.myConfig
+                      }"""
+              if marker in content:
+                  content = content.replace(marker, replacement, 1)
+          path.write_text(content, encoding="utf-8")
+          PY
+
+      - name: Build signed Python32 debug APK
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assemblePython32Debug --no-daemon --stacktrace
 
-      - name: Upload debug APK
+      - name: Upload signed debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: TVBox-python32-debug
+          name: TVBox-python32-debug-signed
           path: app/build/outputs/apk/python32/debug/*.apk
           if-no-files-found: error
           retention-days: 7
