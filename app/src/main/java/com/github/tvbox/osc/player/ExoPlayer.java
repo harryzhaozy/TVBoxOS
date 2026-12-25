@@ -8,28 +8,28 @@ import android.util.Pair;
 
 import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
-import com.google.android.exoplayer2.C;
+import androidx.media3.common.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.analytics.AnalyticsListener;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
-import com.google.android.exoplayer2.Format;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.Player;
+import androidx.media3.common.Format;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
 import com.google.android.exoplayer2.Renderer;
 import com.google.android.exoplayer2.RenderersFactory;
-import com.google.android.exoplayer2.Tracks;
-import com.google.android.exoplayer2.decoder.DecoderCounters;
+import androidx.media3.common.Tracks;
+import com.google.android.exoplayer2.DecoderCounters;
 import com.google.android.exoplayer2.mediacodec.MediaCodecInfo;
 import com.google.android.exoplayer2.mediacodec.MediaCodecSelector;
 import com.google.android.exoplayer2.mediacodec.MediaCodecUtil;
-import com.google.android.exoplayer2.source.TrackGroup;
-import com.google.android.exoplayer2.source.TrackGroupArray;
-import com.google.android.exoplayer2.text.Cue;
-import com.google.android.exoplayer2.text.CueGroup;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackGroupArray;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import com.google.android.exoplayer2.text.TextOutput;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.trackselection.MappingTrackSelector;
-import com.google.android.exoplayer2.util.MimeTypes;
+import androidx.media3.common.MimeTypes;
 
 import java.util.ArrayList;
 import java.lang.reflect.InvocationHandler;
@@ -584,12 +584,11 @@ public class ExoPlayer extends ExoMediaPlayer {
                 LOG.i("echo-setTrack: Invalid track index - group:" + groupIndex + ", track:" + trackIndex);
                 return;
             }
-            DefaultTrackSelector.SelectionOverride override =
-                    new DefaultTrackSelector.SelectionOverride(groupIndex, trackIndex);
+            
             DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters();
             builder.setRendererDisabled(rendererIndex, false);
-            builder.clearSelectionOverrides(rendererIndex);
-            builder.setSelectionOverride(rendererIndex, groups, override);
+            builder.clearOverridesOfType(mappedInfo.getRendererType(rendererIndex));
+            builder.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(groups.get(groupIndex), trackIndex));
             trackSelector.setParameters(builder.build());
 
             if (mappedInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO && !playKey.isEmpty()) {
