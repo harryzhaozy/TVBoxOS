@@ -188,6 +188,14 @@ public class ExoPlayer extends ExoMediaPlayer {
                     listener.onVideoDecoderInitialized(decoderName);
                 }
             }
+
+            @Override
+            public void onAudioDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
+                                                  long initializedTimestampMs, long initializationDurationMs) {
+                LOG.i("echo-exo-audio-decoder-initialized name=" + decoderName
+                        + ", standby=" + standbyPlayer
+                        + ", initializationMs=" + initializationDurationMs);
+            }
         });
         mInternalPlayer.addListener(new Player.Listener() {
             @Override
@@ -438,6 +446,15 @@ public class ExoPlayer extends ExoMediaPlayer {
         bufferingHandler = null;
     }
 
+    private static String getDecoderNames(List<MediaCodecInfo> decoders) {
+        StringBuilder names = new StringBuilder();
+        for (MediaCodecInfo decoder : decoders) {
+            if (names.length() > 0) names.append(',');
+            names.append(decoder.name);
+        }
+        return names.length() == 0 ? "none" : names.toString();
+    }
+
     private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
@@ -446,38 +463,44 @@ public class ExoPlayer extends ExoMediaPlayer {
             }
         })
                 .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+                .setExtensionRendererMode(isLivePlayback
+                        ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         if (isLivePlayback) {
-            // On the tested Android TV, mytv successfully decodes AAC-LATM with
-            // OMX.google.aac.decoder. Prefer that software MediaCodec for live LATM while keeping
-            // the other platform decoders as fallbacks; do not hide the platform AAC decoder.
+            // Restrict live AAC/LATM and MPEG audio to the requested Google software decoders.
+            // ExoPlayer's MPEG audio extractor commonly reports Layer II as audio/mpeg.
+            // Disable extension renderers for live playback to prevent an FFmpeg audio fallback.
             factory.setMediaCodecSelector(new MediaCodecSelector() {
                 @Override
                 public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
                         throws MediaCodecUtil.DecoderQueryException {
+                    String requiredDecoder = null;
                     if (MimeTypes.AUDIO_AAC.equalsIgnoreCase(mimeType)
                             || "audio/mp4a-latm".equalsIgnoreCase(mimeType)
                             || "audio/aac-latm".equalsIgnoreCase(mimeType)) {
-                        // Match mytv's verified path on this Android TV: prefer the platform Google
-                        // software AAC decoder, but retain every other decoder as a fallback.
-                        // ExoPlayer 2.19.1 has no PREFER_SOFTWARE selector, so order the list directly.
-                        List<MediaCodecInfo> available =
-                                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
-                        List<MediaCodecInfo> ordered = new ArrayList<>();
-                        for (MediaCodecInfo decoder : available) {
-                            if ("OMX.google.aac.decoder".equalsIgnoreCase(decoder.name)) {
-                                ordered.add(decoder);
-                            }
-                        }
-                        for (MediaCodecInfo decoder : available) {
-                            if (!"OMX.google.aac.decoder".equalsIgnoreCase(decoder.name)) {
-                                ordered.add(decoder);
-                            }
-                        }
-                        LOG.i("echo-exo-live-aac-latm-decoder-order mime=" + mimeType + ", decoders=" + ordered);
-                        return ordered;
+                        requiredDecoder = "OMX.google.aac.decoder";
+                    } else if ("audio/mpeg".equalsIgnoreCase(mimeType)
+                            || "audio/mpeg-l2".equalsIgnoreCase(mimeType)) {
+                        requiredDecoder = "OMX.google.mp2.decoder";
                     }
-                    return MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                    if (requiredDecoder == null) {
+                        return MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                    }
+
+                    List<MediaCodecInfo> available =
+                            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                    List<MediaCodecInfo> selected = new ArrayList<>();
+                    for (MediaCodecInfo decoder : available) {
+                        if (requiredDecoder.equalsIgnoreCase(decoder.name)) {
+                            selected.add(decoder);
+                            break;
+                        }
+                    }
+                    LOG.i("echo-exo-live-audio-decoder-select mime=" + mimeType
+                            + ", required=" + requiredDecoder
+                            + ", available=" + getDecoderNames(available)
+                            + ", selected=" + (selected.isEmpty() ? "MISSING" : selected.get(0).name));
+                    return selected;
                 }
             });
         }
