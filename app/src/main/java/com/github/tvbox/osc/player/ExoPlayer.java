@@ -44,11 +44,16 @@ import xyz.doikki.videoplayer.exo.ExoMediaPlayer;
 
 public class ExoPlayer extends ExoMediaPlayer {
 
+    public interface OnVideoDecoderInitializedListener {
+        void onVideoDecoderInitialized(String decoderName);
+    }
+
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
     private final boolean standbyPlayer;
     private volatile String videoDecoderName;
+    private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
@@ -178,6 +183,10 @@ public class ExoPlayer extends ExoMediaPlayer {
                 LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
                         + ", standby=" + standbyPlayer
                         + ", initializationMs=" + initializationDurationMs);
+                OnVideoDecoderInitializedListener listener = videoDecoderInitializedListener;
+                if (listener != null) {
+                    listener.onVideoDecoderInitialized(decoderName);
+                }
             }
         });
         mInternalPlayer.addListener(new Player.Listener() {
@@ -305,13 +314,27 @@ public class ExoPlayer extends ExoMediaPlayer {
         return videoDecoderName;
     }
 
+    public boolean hasVideoDecoderInitialized() {
+        return videoDecoderName != null && !videoDecoderName.trim().isEmpty();
+    }
+
+    public void setOnVideoDecoderInitializedListener(OnVideoDecoderInitializedListener listener) {
+        videoDecoderInitializedListener = listener;
+        String decoderName = videoDecoderName;
+        if (listener != null && decoderName != null && !decoderName.trim().isEmpty()) {
+            listener.onVideoDecoderInitialized(decoderName);
+        }
+    }
+
     public boolean isUsingSoftwareVideoDecoder() {
         String name = videoDecoderName;
         if (name == null) return false;
         String lowerName = name.toLowerCase(java.util.Locale.US);
         return lowerName.startsWith("omx.google.")
+                || lowerName.startsWith("c2.google.")
                 || lowerName.startsWith("c2.android.")
-                || lowerName.startsWith("omx.ffmpeg.");
+                || lowerName.startsWith("omx.ffmpeg.")
+                || lowerName.startsWith("c2.ffmpeg.");
     }
 
     private boolean shouldCheckLiveVideoOutput() {
@@ -410,6 +433,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     public void release() {
         resetBufferingRecovery();
         resetLiveVideoRecovery();
+        videoDecoderInitializedListener = null;
         super.release();
         bufferingHandler = null;
     }

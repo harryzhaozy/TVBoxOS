@@ -1951,7 +1951,36 @@ public class LivePlayActivity extends BaseActivity {
             // it while this view is loading the next channel in the background.
             xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = standby.getMediaPlayer();
             if (standbyPlayer instanceof ExoPlayer) {
-                ((ExoPlayer) standbyPlayer).deactivateLivePlayback();
+                final ExoPlayer standbyExoPlayer = (ExoPlayer) standbyPlayer;
+                standbyExoPlayer.deactivateLivePlayback();
+                standbyExoPlayer.setOnVideoDecoderInitializedListener(
+                        new ExoPlayer.OnVideoDecoderInitializedListener() {
+                            @Override
+                            public void onVideoDecoderInitialized(final String decoderName) {
+                                if (decoderName == null || decoderName.trim().isEmpty()
+                                        || !standbyExoPlayer.isUsingSoftwareVideoDecoder()) {
+                                    return;
+                                }
+                                mHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration
+                                                || standbyVideoView != standby
+                                                || standby.getMediaPlayer() != standbyExoPlayer) {
+                                            return;
+                                        }
+                                        LOG.i("echo-live-seamless-standby-software-decoder decoder="
+                                                + decoderName
+                                                + ", action=abort-before-first-frame");
+                                        fallbackPendingSeamlessSwitch(generation,
+                                                "standby-software-decoder");
+                                    }
+                                });
+                            }
+                        });
+            } else {
+                LOG.i("echo-live-seamless-standby-player-unverified action=fallback");
+                fallbackPendingSeamlessSwitch(generation, "standby-player-unverified");
             }
             return true;
         } catch (Throwable error) {
@@ -2029,9 +2058,19 @@ public class LivePlayActivity extends BaseActivity {
 
         VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> newVideoView = standbyVideoView;
         xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = newVideoView.getMediaPlayer();
-        if (standbyPlayer instanceof ExoPlayer
-                && ((ExoPlayer) standbyPlayer).isUsingSoftwareVideoDecoder()) {
-            String decoderName = ((ExoPlayer) standbyPlayer).getVideoDecoderName();
+        if (!(standbyPlayer instanceof ExoPlayer)) {
+            LOG.i("echo-live-seamless-standby-player-unverified action=fallback");
+            fallbackPendingSeamlessSwitch(generation, "standby-player-unverified");
+            return;
+        }
+        ExoPlayer standbyExoPlayer = (ExoPlayer) standbyPlayer;
+        if (!standbyExoPlayer.hasVideoDecoderInitialized()) {
+            LOG.i("echo-live-seamless-standby-decoder-unknown action=fallback");
+            fallbackPendingSeamlessSwitch(generation, "standby-decoder-unknown");
+            return;
+        }
+        if (standbyExoPlayer.isUsingSoftwareVideoDecoder()) {
+            String decoderName = standbyExoPlayer.getVideoDecoderName();
             LOG.i("echo-live-seamless-standby-software-decoder decoder=" + decoderName
                     + ", action=release-standby-and-restart-main-hardware");
             fallbackPendingSeamlessSwitch(generation, "standby-software-decoder");
