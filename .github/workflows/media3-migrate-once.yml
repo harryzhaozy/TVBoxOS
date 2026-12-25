@@ -47,7 +47,7 @@ jobs:
           p = Path("player/build.gradle")
           s = p.read_text().replace(":1.1.1", ":1.3.1")
           s = s.replace("androidx.media3:media-datasource:1.3.1", "androidx.media3:media3-datasource:1.3.1")
-          s = "\\n".join(line for line in s.splitlines() if "org.jellyfin.exoplayer:exoplayer-ffmpeg-extension" not in line)
+          s = "\n".join(line for line in s.splitlines() if "org.jellyfin.exoplayer:exoplayer-ffmpeg-extension" not in line)
           anchor = 'api "androidx.media3:media3-exoplayer:1.3.1"'
           if anchor not in s:
               raise SystemExit("Media3 exoplayer dependency not found")
