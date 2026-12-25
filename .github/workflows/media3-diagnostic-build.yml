@@ -1,0 +1,71 @@
+name: Media3 Diagnostic Build
+
+on:
+  push:
+    branches:
+      - media3-migration
+
+permissions:
+  contents: read
+
+# Reuse PR #5's concurrency group so this diagnostic run supersedes
+# the stalled PR build without starting another copy of the old workflow.
+concurrency:
+  group: pr-debug-build-5
+  cancel-in-progress: true
+
+jobs:
+  build-python32-debug:
+    name: Diagnostic Python32 Debug (armeabi-v7a, minSdk 19)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Media3 migration
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: Configure Chaquopy Python executable
+        run: echo "PYTHON_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Android and Chaquopy build properties
+        run: |
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "chaquopy.applicationId=com.github.tvbox.osc.jun"
+          } > local.properties
+
+      - name: Print build tool versions
+        run: |
+          java -version
+          python --version
+          ./gradlew --version
+
+      - name: Build Python32 debug APK with diagnostic logging
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assemblePython32Debug --no-daemon --stacktrace --console=plain --info --warning-mode all
+
+      - name: Upload Python32 debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVBox-python32-debug-diagnostic
+          path: app/build/outputs/apk/python32/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
