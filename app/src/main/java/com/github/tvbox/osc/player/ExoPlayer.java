@@ -186,6 +186,13 @@ public class ExoPlayer extends ExoMediaPlayer {
                     androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
                 videoInputFormat = format;
                 videoDecoderMimeType = format == null ? null : format.sampleMimeType;
+                String reuseResult = decoderReuseEvaluation == null
+                        ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
+                int reuseDiscardReasons = decoderReuseEvaluation == null
+                        ? -1 : decoderReuseEvaluation.discardReasons;
+                LOG.i("echo-exo-video-decoder-reuse result=" + reuseResult
+                        + ", discardReasons=" + reuseDiscardReasons
+                        + ", format=" + format);
                 String decoderName = videoDecoderName;
                 if (decoderName != null && videoDecoderMimeType != null) {
                     classifyVideoDecoder(decoderName, videoDecoderMimeType);
