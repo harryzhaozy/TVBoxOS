@@ -1,3 +1,12 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+
+abstract class ChaquopyPackageAssetsCompatTask extends DefaultTask {
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+}
+
 plugins {
     id 'com.android.library'
     id 'com.chaquo.python'
@@ -68,6 +77,28 @@ android {
             // Python代码模块，也就是你的Python源码所在项目中的文件夹
             python.srcDirs = ["src/python"]
         }
+    }
+}
+
+// Chaquopy 15.0.1 expects package<Variant>Assets for Android library variants.
+// AGP 8.9 renamed this task to merge<Variant>Assets. Register a compatibility
+// task which runs after the merge and exposes the same output directory so the
+// Python assets are copied into the AAR before bundle<Variant>Aar executes.
+android.libraryVariants.all { variant ->
+    def capitalizedVariant = variant.name.capitalize()
+    def mergeTaskName = "merge${capitalizedVariant}Assets"
+    def packageTaskName = "package${capitalizedVariant}Assets"
+    def packageAssetsTask = tasks.register(packageTaskName, ChaquopyPackageAssetsCompatTask)
+
+    tasks.matching { it.name == mergeTaskName }.configureEach { mergeTask ->
+        packageAssetsTask.configure {
+            dependsOn(mergeTask)
+            outputDir.set(mergeTask.outputDir)
+        }
+    }
+
+    tasks.matching { it.name == "bundle${capitalizedVariant}Aar" }.configureEach {
+        dependsOn(packageAssetsTask)
     }
 }
 
