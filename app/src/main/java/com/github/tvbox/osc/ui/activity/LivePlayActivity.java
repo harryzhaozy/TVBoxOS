@@ -117,7 +117,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
-import xyz.doikki.videoplayer.render.TextureRenderViewFactory;
 import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
 import com.github.tvbox.osc.player.ExoPlayer;
 
@@ -1890,9 +1889,10 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     /**
-     * Start the target channel on a muted TextureView-backed ExoPlayer while
-     * the current SurfaceView/player remains visible. TextureView is used for
-     * the standby slot because it can be alpha-hidden while still decoding.
+     * Diagnostic experiment: use SurfaceView for both active and standby live
+     * players. This isolates the alternating SurfaceView/TextureView render
+     * path while keeping the existing dual-player and first-frame promotion flow.
+     * Verify standby alpha/visibility and surface stacking on target devices.
      */
     private boolean tryStartSeamlessSwitch(String url, Map<String, String> headers,
                                            boolean showPreviousFrame, int previousPlayerType) {
@@ -1936,7 +1936,7 @@ public class LivePlayActivity extends BaseActivity {
         ((VideoView) standby).setPlayerFactory(
                 ExoMediaPlayerFactory.createLiveStandby(
                         activeVideoDecoderName, activeVideoMimeType, avoidHardwareAvcForStandby));
-        standby.setRenderViewFactory(TextureRenderViewFactory.create());
+        standby.setRenderViewFactory(SurfaceRenderViewFactory.create());
         standby.setPlayerBackgroundColor(Color.TRANSPARENT);
         standby.setAlpha(0f);
         standby.setVisibility(View.VISIBLE);
@@ -2040,15 +2040,15 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     /**
-     * Configure options that belong to the standby role. This is called both
-     * when the spare view is first created and whenever the two views exchange
-     * roles, so a former active view cannot retain the normal live factory.
+     * Configure options that belong to the standby role. The diagnostic build
+     * intentionally uses SurfaceView here as well as for the active role, so
+     * both alternating VideoViews use the same render implementation.
      */
     private void configureStandbyLiveVideoView(
             VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
         if (videoView == null) return;
         ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
-        videoView.setRenderViewFactory(TextureRenderViewFactory.create());
+        videoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
         videoView.setEnableAudioFocus(false);
         videoView.setProgressManager(null);
         videoView.setPlayerBackgroundColor(Color.TRANSPARENT);
