@@ -82,8 +82,8 @@ android {
 
 // Chaquopy 15.0.1 expects package<Variant>Assets for Android library variants.
 // AGP 8.9 renamed this task to merge<Variant>Assets. Register a compatibility
-// task which runs after the merge and exposes the same output directory so the
-// Python assets are copied into the AAR before bundle<Variant>Aar executes.
+// task which runs after the library merge. The root build wires it before the
+// consuming app's merge task so the Python assets are present in the final APK.
 android.libraryVariants.all { variant ->
     def capitalizedVariant = variant.name.capitalize()
     def mergeTaskName = "merge${capitalizedVariant}Assets"
