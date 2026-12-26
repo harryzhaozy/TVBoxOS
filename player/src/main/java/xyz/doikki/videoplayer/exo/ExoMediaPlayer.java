@@ -153,6 +153,11 @@ mInternalPlayer = new ExoPlayer.Builder(mAppContext)
         if (mInternalPlayer == null)
             return;
         if (mMediaSource == null) return;
+        if (mIsLiveStream) {
+            Log.i("Tvbox-runtime", "echo-live-source-prepare player="
+                    + System.identityHashCode(mInternalPlayer)
+                    + ", source=" + mMediaSource.getClass().getSimpleName());
+        }
         if (mSpeedPlaybackParameters != null) {
             mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
         }
@@ -171,6 +176,9 @@ mInternalPlayer = new ExoPlayer.Builder(mAppContext)
             if (!mIsLiveStream) {
                 mInternalPlayer.stop();
                 mInternalPlayer.clearMediaItems();
+            } else {
+                Log.i("Tvbox-runtime", "echo-live-reset-preserve-player player="
+                        + System.identityHashCode(mInternalPlayer));
             }
             mIsPreparing = false;
             mRetriedAsHls = false;
