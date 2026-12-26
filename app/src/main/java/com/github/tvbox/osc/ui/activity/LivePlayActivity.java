@@ -1912,7 +1912,17 @@ public class LivePlayActivity extends BaseActivity {
         pendingSeamlessHeaders = headers == null ? null : new HashMap<>(headers);
 
         final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
+        String activeVideoDecoderName = null;
+        xyz.doikki.videoplayer.player.AbstractPlayer activePlayer = mVideoView.getMediaPlayer();
+        if (activePlayer instanceof ExoPlayer) {
+            activeVideoDecoderName = ((ExoPlayer) activePlayer).getVideoDecoderName();
+        }
+        LOG.i("echo-live-seamless-decoder-policy active="
+                + (activeVideoDecoderName == null ? "unknown" : activeVideoDecoderName)
+                + ", action=configure-standby-before-start");
         standby.release();
+        ((VideoView) standby).setPlayerFactory(
+                ExoMediaPlayerFactory.createLiveStandby(activeVideoDecoderName));
         standby.setRenderViewFactory(TextureRenderViewFactory.create());
         standby.setPlayerBackgroundColor(Color.TRANSPARENT);
         standby.setAlpha(0f);
