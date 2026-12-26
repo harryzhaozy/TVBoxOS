@@ -8,24 +8,24 @@ import android.view.SurfaceHolder;
 
 import androidx.annotation.NonNull;
 
-import com.google.android.exoplayer2.DefaultLoadControl;
-import com.google.android.exoplayer2.DefaultRenderersFactory;
-import com.google.android.exoplayer2.LoadControl;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.PlaybackParameters;
-import com.google.android.exoplayer2.Player;
-import com.google.android.exoplayer2.RenderersFactory;
-import com.google.android.exoplayer2.SimpleExoPlayer;
-import com.google.android.exoplayer2.analytics.DefaultAnalyticsCollector;
-import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
-import com.google.android.exoplayer2.source.MediaSource;
-import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
-import com.google.android.exoplayer2.trackselection.MappingTrackSelector;
-import com.google.android.exoplayer2.trackselection.TrackSelector;
-import com.google.android.exoplayer2.upstream.DefaultBandwidthMeter;
-import com.google.android.exoplayer2.util.Clock;
-import com.google.android.exoplayer2.util.EventLogger;
-import com.google.android.exoplayer2.video.VideoSize;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.LoadControl;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.DefaultAnalyticsCollector;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
+import androidx.media3.exoplayer.trackselection.TrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
+import androidx.media3.common.util.Clock;
+import androidx.media3.exoplayer.util.EventLogger;
+import androidx.media3.common.VideoSize;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -37,13 +37,14 @@ import xyz.doikki.videoplayer.util.PlayerUtils;
 public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     protected Context mAppContext;
-    protected SimpleExoPlayer mInternalPlayer;
+    protected ExoPlayer mInternalPlayer;
     protected MediaSource mMediaSource;
     protected ExoMediaSourceHelper mMediaSourceHelper;
 
     private PlaybackParameters mSpeedPlaybackParameters;
 
     private boolean mIsPreparing;
+    private boolean mIsLiveStream;
 
     private LoadControl mLoadControl;
     private RenderersFactory mRenderersFactory;
@@ -64,22 +65,27 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     public void initPlayer() {
         if (mLoadControl == null) {
             mLoadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 30_000, 1_000, 3_000)
+                    .setBufferDurationsMs(15_000, 30_000, 1_000, mIsLiveStream ? 1_000 : 3_000)
                     .setTargetBufferBytes(32 * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(false)
                     .setBackBuffer(0, false)
                     .build();
         }
-        mInternalPlayer = new SimpleExoPlayer.Builder(
-                mAppContext,
-                mRenderersFactory == null ? mRenderersFactory = new DefaultRenderersFactory(mAppContext).setEnableDecoderFallback(true)  // 启用解码器回退，避免硬件加速问题
-                        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER) : mRenderersFactory,
-                mTrackSelector == null ? mTrackSelector = new DefaultTrackSelector(mAppContext) : mTrackSelector,
-                new DefaultMediaSourceFactory(mAppContext),
-                mLoadControl,
-                DefaultBandwidthMeter.getSingletonInstance(mAppContext),
-                new DefaultAnalyticsCollector(Clock.DEFAULT))
-                .build();
+        if (mRenderersFactory == null) {
+    mRenderersFactory = new DefaultRenderersFactory(mAppContext)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+}
+if (mTrackSelector == null) {
+    mTrackSelector = new DefaultTrackSelector(mAppContext);
+}
+mInternalPlayer = new ExoPlayer.Builder(mAppContext)
+        .setRenderersFactory(mRenderersFactory)
+        .setTrackSelector(mTrackSelector)
+        .setMediaSourceFactory(new DefaultMediaSourceFactory(mAppContext))
+        .setLoadControl(mLoadControl)
+        .setBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(mAppContext))
+        .build();
         setOptions();
 
         // 播放器日志（当开启日志且 mTrackSelector 为 MappingTrackSelector 时）
@@ -100,6 +106,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     public void setLoadControl(LoadControl loadControl) {
         mLoadControl = loadControl;
+    }
+
+    @Override
+    public void setLiveStream(boolean liveStream) {
+        mIsLiveStream = liveStream;
     }
 
     @Override
@@ -142,11 +153,21 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         if (mInternalPlayer == null)
             return;
         if (mMediaSource == null) return;
+        if (mIsLiveStream) {
+            Log.i("Tvbox-runtime", "echo-live-source-prepare player="
+                    + System.identityHashCode(mInternalPlayer)
+                    + ", source=" + mMediaSource.getClass().getSimpleName());
+        }
         if (mSpeedPlaybackParameters != null) {
             mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
         }
         mIsPreparing = true;
-        mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        if (mIsLiveStream) {
+            // Use the source's default live position, like MyTV's setMediaSource(source).
+            mInternalPlayer.setMediaSource(mMediaSource);
+        } else {
+            mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        }
         markStartPositionApplied();
         mInternalPlayer.prepare();
     }
@@ -154,8 +175,16 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void reset() {
         if (mInternalPlayer != null) {
-            mInternalPlayer.stop();
-            mInternalPlayer.clearMediaItems();
+            // Match MyTV's live source-switch path: keep the player and renderers alive.
+            // The next prepareAsync() replaces the old MediaSource directly, allowing
+            // MediaCodecRenderer to reuse a compatible decoder and the existing Surface.
+            if (!mIsLiveStream) {
+                mInternalPlayer.stop();
+                mInternalPlayer.clearMediaItems();
+            } else {
+                Log.i("Tvbox-runtime", "echo-live-reset-preserve-player player="
+                        + System.identityHashCode(mInternalPlayer));
+            }
             mIsPreparing = false;
             mRetriedAsHls = false;
         }
@@ -320,7 +349,12 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         Log.i("Tvbox-runtime", "echo-Exo retry as HLS: " + currentPlayPath);
         mMediaSource = mMediaSourceHelper.getHlsMediaSource(currentPlayPath, copyHeaders(currentHeaders));
         mIsPreparing = true;
-        mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        if (mIsLiveStream) {
+            // Use the source's default live position, like MyTV's setMediaSource(source).
+            mInternalPlayer.setMediaSource(mMediaSource);
+        } else {
+            mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        }
         markStartPositionApplied();
         mInternalPlayer.prepare();
         mInternalPlayer.setPlayWhenReady(true);
@@ -338,6 +372,13 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
 
     private Map<String, String> copyHeaders(Map<String, String> headers) {
         return headers == null ? null : new HashMap<>(headers);
+    }
+
+    @Override
+    public void onRenderedFirstFrame() {
+        if (mPlayerEventListener != null) {
+            mPlayerEventListener.onRenderedFirstFrame();
+        }
     }
 
     @Override

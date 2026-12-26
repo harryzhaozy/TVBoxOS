@@ -1,30 +1,40 @@
 package com.github.tvbox.osc.player;
 
 import android.content.Context;
+import android.graphics.Point;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Pair;
 
 import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
-import com.google.android.exoplayer2.C;
-import com.google.android.exoplayer2.DefaultLoadControl;
-import com.google.android.exoplayer2.DefaultRenderersFactory;
-import com.google.android.exoplayer2.Format;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.Player;
-import com.google.android.exoplayer2.Renderer;
-import com.google.android.exoplayer2.RenderersFactory;
-import com.google.android.exoplayer2.Tracks;
-import com.google.android.exoplayer2.decoder.DecoderCounters;
-import com.google.android.exoplayer2.source.TrackGroup;
-import com.google.android.exoplayer2.source.TrackGroupArray;
-import com.google.android.exoplayer2.text.Cue;
-import com.google.android.exoplayer2.text.CueGroup;
-import com.google.android.exoplayer2.text.TextOutput;
-import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
-import com.google.android.exoplayer2.trackselection.MappingTrackSelector;
-import com.google.android.exoplayer2.util.MimeTypes;
+import com.orhanobut.hawk.Hawk;
+import androidx.annotation.Nullable;
+import androidx.media3.common.C;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.common.Format;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
+import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.common.Tracks;
+import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.exoplayer.source.TrackGroupArray;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.exoplayer.text.TextOutput;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
+import androidx.media3.common.MimeTypes;
 
 import java.util.ArrayList;
 import java.lang.reflect.InvocationHandler;
@@ -39,9 +49,19 @@ import xyz.doikki.videoplayer.exo.ExoMediaPlayer;
 
 public class ExoPlayer extends ExoMediaPlayer {
 
+    public interface OnVideoDecoderInitializedListener {
+        void onVideoDecoderInitialized(String decoderName);
+    }
+
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
+    private volatile String videoDecoderName;
+    private volatile String videoDecoderMimeType;
+    private volatile Format videoInputFormat;
+    private volatile Boolean videoDecoderHardwareAccelerated;
+    private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
+    private boolean activeLivePlayback;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
     private boolean defaultSubtitleTrackSelected;
@@ -52,6 +72,48 @@ public class ExoPlayer extends ExoMediaPlayer {
     private long bufferingRecoveryReadyPosition = C.TIME_UNSET;
     private long bufferingPosition;
     private long bufferingBufferedPosition;
+
+    private static final long LIVE_VIDEO_STALL_TIMEOUT_MS = 5_000;
+    private static final long LIVE_VIDEO_STALL_CHECK_INTERVAL_MS = 1_000;
+    private static final long LIVE_BUFFERING_RECOVERY_TIMEOUT_MS = 8_000;
+    private boolean liveVideoRecoveryAttempted;
+    private boolean liveVideoFirstFrameRendered;
+    private int liveVideoRenderedBufferCount = -1;
+    private long liveVideoLastRenderedAt;
+    private final Runnable liveVideoStallCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (!shouldCheckLiveVideoOutput()) {
+                resetLiveVideoStallSample();
+                return;
+            }
+            DecoderCounters counters = mInternalPlayer.getVideoDecoderCounters();
+            if (counters == null) {
+                scheduleLiveVideoStallCheck();
+                return;
+            }
+            counters.ensureUpdated();
+            int rendered = counters.renderedOutputBufferCount;
+            long now = SystemClock.elapsedRealtime();
+            if (liveVideoRenderedBufferCount < 0 || rendered != liveVideoRenderedBufferCount) {
+                liveVideoRenderedBufferCount = rendered;
+                liveVideoLastRenderedAt = now;
+            } else if (liveVideoLastRenderedAt > 0
+                    && now - liveVideoLastRenderedAt >= LIVE_VIDEO_STALL_TIMEOUT_MS) {
+                recoverLivePlaybackOnce();
+                resetLiveVideoStallSample();
+            }
+            scheduleLiveVideoStallCheck();
+        }
+    };
+    private final Runnable liveBufferingRecovery = new Runnable() {
+        @Override
+        public void run() {
+            if (shouldCheckLiveBuffering()) {
+                recoverLivePlaybackOnce();
+            }
+        }
+    };
     private final Runnable bufferingTimeout = new Runnable() {
         @Override
         public void run() {
@@ -89,22 +151,106 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     public ExoPlayer(Context context, boolean isLivePlayback) {
         super(context);
-        setLoadControl(new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                        isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
-                .build());
-        setRenderersFactory(buildRenderersFactory(context));
-        LOG.i("echo-exo-low-memory-load-control");
+        // A VOD player must not run live-output stall monitoring.
+        activeLivePlayback = isLivePlayback;
+        DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
+        loadControlBuilder.setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        setLoadControl(loadControlBuilder.build());
+        setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
+        if (isLivePlayback) {
+            // Match MyTV's live track-selection defaults: don't impose a 1080p cap
+            // and select the highest supported rendition when a source exposes variants.
+            DefaultTrackSelector liveTrackSelector = new DefaultTrackSelector(context);
+            liveTrackSelector.setParameters(liveTrackSelector.buildUponParameters()
+                    .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                    .setForceHighestSupportedBitrate(true)
+                    .build());
+            setTrackSelector(liveTrackSelector);
+        }
         memory = AudioTrackMemory.getInstance(context);
     }
 
     @Override
     public void initPlayer() {
+        videoDecoderName = null;
+        videoDecoderMimeType = null;
+        videoInputFormat = null;
+        videoDecoderHardwareAccelerated = null;
         super.initPlayer();
         bufferingHandler = new Handler(mInternalPlayer.getApplicationLooper());
+        mInternalPlayer.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onVideoInputFormatChanged(AnalyticsListener.EventTime eventTime, Format format,
+                    androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
+                videoInputFormat = format;
+                videoDecoderMimeType = format == null ? null : format.sampleMimeType;
+                String reuseResult = decoderReuseEvaluation == null
+                        ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
+                int reuseDiscardReasons = decoderReuseEvaluation == null
+                        ? -1 : decoderReuseEvaluation.discardReasons;
+                LOG.i("echo-exo-video-decoder-reuse result=" + reuseResult
+                        + ", discardReasons=" + reuseDiscardReasons
+                        + ", format=" + format);
+                String decoderName = videoDecoderName;
+                if (decoderName != null && videoDecoderMimeType != null) {
+                    classifyVideoDecoder(decoderName, videoDecoderMimeType);
+                }
+                LOG.i("echo-exo-video-input-format mime=" + videoDecoderMimeType
+                        + ", decoder=" + (decoderName == null ? "unknown" : decoderName)
+                        + ", hardware=" + (videoDecoderHardwareAccelerated == null
+                                ? "unknown" : videoDecoderHardwareAccelerated.toString()));
+            }
+
+            @Override
+            public void onVideoDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
+                                                  long initializedTimestampMs, long initializationDurationMs) {
+                videoDecoderName = decoderName;
+                videoDecoderHardwareAccelerated = null;
+                Format activeVideoFormat = videoInputFormat;
+                if (activeVideoFormat == null && mInternalPlayer != null) {
+                    activeVideoFormat = mInternalPlayer.getVideoFormat();
+                }
+                if (activeVideoFormat != null && activeVideoFormat.sampleMimeType != null) {
+                    videoDecoderMimeType = activeVideoFormat.sampleMimeType;
+                    classifyVideoDecoder(decoderName, activeVideoFormat.sampleMimeType);
+                } else {
+                    LOG.i("echo-exo-video-decoder-format-missing name=" + decoderName
+                            + ", awaiting-input-format=true");
+                }
+                LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
+                        + ", mime=" + (videoDecoderMimeType == null ? "unknown" : videoDecoderMimeType)
+                        + ", hardware=" + (videoDecoderHardwareAccelerated == null
+                                ? "unknown" : videoDecoderHardwareAccelerated.toString())
+                        + ", initializationMs=" + initializationDurationMs);
+                OnVideoDecoderInitializedListener listener = videoDecoderInitializedListener;
+                if (listener != null) {
+                    listener.onVideoDecoderInitialized(decoderName);
+                }
+            }
+
+            @Override
+            public void onAudioInputFormatChanged(AnalyticsListener.EventTime eventTime, Format format,
+                    androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
+                String reuseResult = decoderReuseEvaluation == null
+                        ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
+                int reuseDiscardReasons = decoderReuseEvaluation == null
+                        ? -1 : decoderReuseEvaluation.discardReasons;
+                LOG.i("echo-exo-audio-decoder-reuse result=" + reuseResult
+                        + ", discardReasons=" + reuseDiscardReasons
+                        + ", format=" + format);
+            }
+
+            @Override
+            public void onAudioDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
+                                                  long initializedTimestampMs, long initializationDurationMs) {
+                LOG.i("echo-exo-audio-decoder-initialized name=" + decoderName
+                        + ", initializationMs=" + initializationDurationMs);
+            }
+        });
         mInternalPlayer.addListener(new Player.Listener() {
             @Override
             public void onTracksChanged(Tracks tracks) {
@@ -115,7 +261,7 @@ public class ExoPlayer extends ExoMediaPlayer {
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_READY) {
                     defaultSubtitleTrackSelectionClosed = true;
-                    vodPlaybackReady = !mInternalPlayer.isCurrentMediaItemLive()
+                    vodPlaybackReady = !activeLivePlayback && !mInternalPlayer.isCurrentMediaItemLive()
                             && mInternalPlayer.isCurrentMediaItemSeekable() && mInternalPlayer.getDuration() > 0;
                     if (bufferingRecoveryAttempted && bufferingRecoveryReadyPosition == C.TIME_UNSET) {
                         bufferingRecoveryReadyPosition = mInternalPlayer.getCurrentPosition();
@@ -124,16 +270,22 @@ public class ExoPlayer extends ExoMediaPlayer {
                     logBufferingDecoders("start");
                 }
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
+                scheduleLiveBufferingRecovery();
             }
 
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
+                scheduleLiveBufferingRecovery();
             }
 
             @Override
             public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStallCheck();
+                scheduleLiveBufferingRecovery();
             }
 
             @Override
@@ -148,11 +300,26 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     @Override
+    public void setLiveStream(boolean liveStream) {
+        // LivePlayActivity creates this player for every IPTV channel, including HTTP/HLS
+        // URLs which the generic VideoView URL heuristic cannot identify as live.
+        super.setLiveStream(liveStream || activeLivePlayback);
+    }
+
+    @Override
     public void setDataSource(String path, Map<String, String> headers) {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
+        liveVideoFirstFrameRendered = false;
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
         super.setDataSource(path, headers);
+    }
+
+    @Override
+    public void onRenderedFirstFrame() {
+        liveVideoFirstFrameRendered = true;
+        super.onRenderedFirstFrame();
     }
 
     private boolean shouldCheckBuffering() {
@@ -160,7 +327,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-                && !mInternalPlayer.isCurrentMediaItemLive();
+                && !activeLivePlayback && !mInternalPlayer.isCurrentMediaItemLive();
     }
 
     private void scheduleBufferingCheck() {
@@ -185,6 +352,154 @@ public class ExoPlayer extends ExoMediaPlayer {
         vodPlaybackReady = false;
         bufferingRecoveryAttempted = false;
         bufferingRecoveryReadyPosition = C.TIME_UNSET;
+    }
+
+
+    public String getVideoDecoderName() {
+        return videoDecoderName;
+    }
+
+    private void classifyVideoDecoder(String decoderName, String mimeType) {
+        if (decoderName == null || mimeType == null) return;
+        videoDecoderHardwareAccelerated = null;
+        String lowerName = decoderName.toLowerCase(java.util.Locale.US);
+        // Codec names are authoritative for the platform software decoders on legacy Android.
+        if (lowerName.startsWith("omx.google.")
+                || lowerName.startsWith("c2.google.")
+                || lowerName.startsWith("c2.android.")
+                || lowerName.startsWith("omx.ffmpeg.")
+                || lowerName.startsWith("c2.ffmpeg.")) {
+            videoDecoderHardwareAccelerated = false;
+            LOG.i("echo-exo-video-decoder-classified name=" + decoderName
+                    + ", classification=software-by-name, mime=" + mimeType
+                    + ", api=" + android.os.Build.VERSION.SDK_INT);
+            return;
+        }
+        try {
+            List<MediaCodecInfo> decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, false, false);
+            for (MediaCodecInfo decoder : decoders) {
+                if (decoderName.equalsIgnoreCase(decoder.name)) {
+                    // Media3 derives softwareOnly on API 19-28 from codec naming/vendor
+                    // heuristics; hardwareAccelerated is only authoritative from API 29.
+                    boolean softwareOnly = decoder.softwareOnly;
+                    if (android.os.Build.VERSION.SDK_INT < 29) {
+                        videoDecoderHardwareAccelerated = !softwareOnly;
+                    } else {
+                        videoDecoderHardwareAccelerated = decoder.hardwareAccelerated && !softwareOnly;
+                    }
+                    LOG.i("echo-exo-video-decoder-classified name=" + decoderName
+                            + ", hardwareAccelerated=" + decoder.hardwareAccelerated
+                            + ", softwareOnly=" + softwareOnly
+                            + ", vendor=" + decoder.vendor
+                            + ", classification=" + (Boolean.TRUE.equals(videoDecoderHardwareAccelerated)
+                                    ? "hardware" : "software")
+                            + ", mime=" + mimeType
+                            + ", api=" + android.os.Build.VERSION.SDK_INT);
+                    return;
+                }
+            }
+            LOG.i("echo-exo-video-decoder-classification-unmatched name=" + decoderName
+                    + ", mime=" + mimeType + ", api=" + android.os.Build.VERSION.SDK_INT);
+        } catch (MediaCodecUtil.DecoderQueryException queryError) {
+            LOG.i("echo-exo-video-decoder-classification-failed:"
+                    + queryError.getClass().getSimpleName());
+        }
+    }
+
+    public String getVideoDecoderMimeType() {
+        return videoDecoderMimeType;
+    }
+
+    public boolean hasVideoDecoderInitialized() {
+        return videoDecoderName != null && !videoDecoderName.trim().isEmpty();
+    }
+
+    public boolean isVideoDecoderTypeKnown() {
+        return videoDecoderHardwareAccelerated != null;
+    }
+
+    public boolean isUsingHardwareVideoDecoder() {
+        return Boolean.TRUE.equals(videoDecoderHardwareAccelerated);
+    }
+
+    public void setOnVideoDecoderInitializedListener(OnVideoDecoderInitializedListener listener) {
+        videoDecoderInitializedListener = listener;
+        String decoderName = videoDecoderName;
+        if (listener != null && decoderName != null && !decoderName.trim().isEmpty()) {
+            listener.onVideoDecoderInitialized(decoderName);
+        }
+    }
+
+    public boolean isUsingSoftwareVideoDecoder() {
+        String name = videoDecoderName;
+        if (name == null) return false;
+        String lowerName = name.toLowerCase(java.util.Locale.US);
+        return lowerName.startsWith("omx.google.")
+                || lowerName.startsWith("c2.google.")
+                || lowerName.startsWith("c2.android.")
+                || lowerName.startsWith("omx.ffmpeg.")
+                || lowerName.startsWith("c2.ffmpeg.");
+    }
+
+    private boolean shouldCheckLiveVideoOutput() {
+        return activeLivePlayback && mInternalPlayer != null && mMediaSource != null
+                && mInternalPlayer.getPlaybackState() == Player.STATE_READY
+                && mInternalPlayer.getPlayWhenReady()
+                && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                && mInternalPlayer.getVideoFormat() != null;
+    }
+
+    private boolean shouldCheckLiveBuffering() {
+        return activeLivePlayback && liveVideoFirstFrameRendered
+                && mInternalPlayer != null && mMediaSource != null
+                && mInternalPlayer.getPlaybackState() == Player.STATE_BUFFERING
+                && mInternalPlayer.getPlayWhenReady()
+                && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE;
+    }
+
+    private void scheduleLiveBufferingRecovery() {
+        if (bufferingHandler == null) return;
+        bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        if (!liveVideoRecoveryAttempted && shouldCheckLiveBuffering()) {
+            bufferingHandler.postDelayed(liveBufferingRecovery, LIVE_BUFFERING_RECOVERY_TIMEOUT_MS);
+        }
+    }
+
+    private void recoverLivePlaybackOnce() {
+        if (liveVideoRecoveryAttempted || !activeLivePlayback || mInternalPlayer == null || mMediaSource == null) {
+            return;
+        }
+        liveVideoRecoveryAttempted = true;
+        bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        // Re-enter the current live window once; never seek to a stale live position.
+        mInternalPlayer.setMediaSource(mMediaSource, C.TIME_UNSET);
+        mInternalPlayer.prepare();
+        mInternalPlayer.setPlayWhenReady(true);
+    }
+
+    private void scheduleLiveVideoStallCheck() {
+        if (bufferingHandler == null) return;
+        bufferingHandler.removeCallbacks(liveVideoStallCheck);
+        if (shouldCheckLiveVideoOutput() && !liveVideoRecoveryAttempted) {
+            bufferingHandler.postDelayed(liveVideoStallCheck, LIVE_VIDEO_STALL_CHECK_INTERVAL_MS);
+        } else {
+            resetLiveVideoStallSample();
+        }
+    }
+
+    private void resetLiveVideoStallSample() {
+        liveVideoRenderedBufferCount = -1;
+        liveVideoLastRenderedAt = 0;
+    }
+
+    private void resetLiveVideoRecovery() {
+        if (bufferingHandler != null) {
+            bufferingHandler.removeCallbacks(liveVideoStallCheck);
+            bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        }
+        liveVideoRecoveryAttempted = false;
+        liveVideoFirstFrameRendered = false;
+        resetLiveVideoStallSample();
     }
 
     private void logBufferingDecoders(String stage) {
@@ -214,17 +529,29 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void reset() {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
         super.reset();
     }
 
     @Override
     public void release() {
         resetBufferingRecovery();
+        resetLiveVideoRecovery();
+        videoDecoderInitializedListener = null;
         super.release();
         bufferingHandler = null;
     }
 
-    private RenderersFactory buildRenderersFactory(Context context) {
+    private static String getDecoderNames(List<MediaCodecInfo> decoders) {
+        StringBuilder names = new StringBuilder();
+        for (MediaCodecInfo decoder : decoders) {
+            if (names.length() > 0) names.append(',');
+            names.append(decoder.name);
+        }
+        return names.length() == 0 ? "none" : names.toString();
+    }
+
+    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
@@ -232,7 +559,51 @@ public class ExoPlayer extends ExoMediaPlayer {
             }
         })
                 .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+                .setExtensionRendererMode(isLivePlayback
+                        ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        if (isLivePlayback) {
+            // Restrict live AAC/LATM and MPEG audio to the requested Google software decoders.
+            // ExoPlayer's MPEG audio extractor commonly reports Layer II as audio/mpeg.
+            // Disable extension renderers for live playback to prevent an FFmpeg audio fallback.
+            factory.setMediaCodecSelector(new MediaCodecSelector() {
+                @Override
+                public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
+                        throws MediaCodecUtil.DecoderQueryException {
+                    String requiredDecoder = null;
+                    if (MimeTypes.AUDIO_AAC.equalsIgnoreCase(mimeType)
+                            || "audio/mp4a-latm".equalsIgnoreCase(mimeType)
+                            || "audio/aac-latm".equalsIgnoreCase(mimeType)) {
+                        requiredDecoder = "OMX.google.aac.decoder";
+                    } else if ("audio/mpeg".equalsIgnoreCase(mimeType)
+                            || "audio/mpeg-l2".equalsIgnoreCase(mimeType)) {
+                        requiredDecoder = "OMX.google.mp2.decoder";
+                    }
+                    if (requiredDecoder == null) {
+                        List<MediaCodecInfo> available =
+                                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                        // Match MyTV's Media3 approach: leave video decoder selection to
+                        // Media3/Android. Keep the explicit live audio decoder overrides above.
+                        return available;
+                    }
+
+                    List<MediaCodecInfo> available =
+                            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                    List<MediaCodecInfo> selected = new ArrayList<>();
+                    for (MediaCodecInfo decoder : available) {
+                        if (requiredDecoder.equalsIgnoreCase(decoder.name)) {
+                            selected.add(decoder);
+                            break;
+                        }
+                    }
+                    LOG.i("echo-exo-live-audio-decoder-select mime=" + mimeType
+                            + ", required=" + requiredDecoder
+                            + ", available=" + getDecoderNames(available)
+                            + ", selected=" + (selected.isEmpty() ? "MISSING" : selected.get(0).name));
+                    return selected;
+                }
+            });
+        }
         try {
             Method method = DefaultRenderersFactory.class.getMethod("forceDisableMediaCodecAsynchronousQueueing");
             method.invoke(factory);
@@ -313,12 +684,11 @@ public class ExoPlayer extends ExoMediaPlayer {
                 LOG.i("echo-setTrack: Invalid track index - group:" + groupIndex + ", track:" + trackIndex);
                 return;
             }
-            DefaultTrackSelector.SelectionOverride override =
-                    new DefaultTrackSelector.SelectionOverride(groupIndex, trackIndex);
+            
             DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters();
             builder.setRendererDisabled(rendererIndex, false);
-            builder.clearSelectionOverrides(rendererIndex);
-            builder.setSelectionOverride(rendererIndex, groups, override);
+            builder.clearOverridesOfType(mappedInfo.getRendererType(rendererIndex));
+            builder.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(groups.get(groupIndex), trackIndex));
             trackSelector.setParameters(builder.build());
 
             if (mappedInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO && !playKey.isEmpty()) {
@@ -563,6 +933,32 @@ public class ExoPlayer extends ExoMediaPlayer {
         }
 
         @Override
+        protected void buildVideoRenderers(Context context, int extensionRendererMode,
+                                           MediaCodecSelector mediaCodecSelector,
+                                           boolean enableDecoderFallback, Handler eventHandler,
+                                           VideoRendererEventListener eventListener,
+                                           long allowedVideoJoiningTimeMs, ArrayList<Renderer> out) {
+            int firstRendererIndex = out.size();
+            super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector,
+                    enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
+            for (int i = firstRendererIndex; i < out.size(); i++) {
+                if (out.get(i) instanceof MediaCodecVideoRenderer) {
+                    MediaCodecVideoRenderer.Builder builder = new MediaCodecVideoRenderer.Builder(context)
+                            .setCodecAdapterFactory(getCodecAdapterFactory())
+                            .setMediaCodecSelector(mediaCodecSelector)
+                            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                            .setEnableDecoderFallback(enableDecoderFallback)
+                            .setEventHandler(eventHandler)
+                            .setEventListener(eventListener)
+                            .setMaxDroppedFramesToNotify(
+                                    DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
+                    out.set(i, new ExpandableMediaCodecVideoRenderer(builder));
+                    break;
+                }
+            }
+        }
+
+        @Override
         protected void buildTextRenderers(Context context, TextOutput output, Looper outputLooper,
                                           int extensionRendererMode, ArrayList<Renderer> out) {
             int firstRendererIndex = out.size();
@@ -573,6 +969,60 @@ public class ExoPlayer extends ExoMediaPlayer {
                         new Class<?>[]{Renderer.class},
                         new SubtitleOffsetRendererHandler(renderer, subtitleDelayProvider)));
             }
+        }
+    }
+
+    /** Uses MyTV's single-format codec size expansion to improve cross-channel decoder reuse. */
+    private static final class ExpandableMediaCodecVideoRenderer extends MediaCodecVideoRenderer {
+        private static final int EXPAND_CODEC_MAX_SIZE_MIN_LONG_EDGE_PX = 1280;
+        private static final int[] STANDARD_LONG_EDGE_VIDEO_PX =
+                new int[] {1920, 1600, 1440, 1280, 960, 854, 640, 540, 480};
+
+        ExpandableMediaCodecVideoRenderer(MediaCodecVideoRenderer.Builder builder) {
+            super(builder);
+        }
+
+        @Override
+        protected CodecMaxValues getCodecMaxValues(MediaCodecInfo codecInfo, Format format,
+                                                   Format[] streamFormats) {
+            CodecMaxValues values = super.getCodecMaxValues(codecInfo, format, streamFormats);
+            if (streamFormats.length != 1 || !codecInfo.adaptive
+                    || Math.max(format.width, format.height) < EXPAND_CODEC_MAX_SIZE_MIN_LONG_EDGE_PX) {
+                return values;
+            }
+
+            Point expandedSize = findExpandedCodecSize(codecInfo, format);
+            if (expandedSize == null) return values;
+
+            int maxWidth = Math.max(values.width, expandedSize.x);
+            int maxHeight = Math.max(values.height, expandedSize.y);
+            int maxInputSize = Math.max(values.inputSize,
+                    MediaCodecVideoRenderer.getCodecMaxInputSize(codecInfo,
+                            format.buildUpon().setWidth(maxWidth).setHeight(maxHeight).build()));
+            return new CodecMaxValues(maxWidth, maxHeight, maxInputSize);
+        }
+
+        @Nullable
+        private static Point findExpandedCodecSize(MediaCodecInfo codecInfo, Format format) {
+            boolean verticalVideo = format.height > format.width;
+            int formatLongEdge = verticalVideo ? format.height : format.width;
+            int formatShortEdge = verticalVideo ? format.width : format.height;
+            float aspectRatio = (float) formatShortEdge / formatLongEdge;
+
+            for (int longEdge : STANDARD_LONG_EDGE_VIDEO_PX) {
+                int shortEdge = (int) (longEdge * aspectRatio);
+                if (longEdge <= formatLongEdge || shortEdge <= formatShortEdge) return null;
+
+                Point alignedSize = codecInfo.alignVideoSize(
+                        verticalVideo ? shortEdge : longEdge,
+                        verticalVideo ? longEdge : shortEdge);
+                if (alignedSize != null
+                        && codecInfo.isVideoSizeAndRateSupported(
+                                alignedSize.x, alignedSize.y, format.frameRate)) {
+                    return alignedSize;
+                }
+            }
+            return null;
         }
     }
 

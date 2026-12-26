@@ -1,0 +1,91 @@
+name: Media3 Formal Release Build
+
+on:
+  push:
+    branches:
+      - media3-migration
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media3-formal-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build signed release APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Media3 migration
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.8 for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: Configure Chaquopy and Android SDK
+        run: |
+          echo "PYTHON_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "chaquopy.applicationId=com.github.tvbox.osc.jun"
+          } > local.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure original TVBoxOSC release signing
+        run: |
+          signingConfigs='ICAgIHNpZ25pbmdDb25maWdzIHtcCiAgICAgICAgaWYgKHByb2plY3QuaGFzUHJvcGVydHkoIlJFTEVBU0VfU1RPUkVfRklMRSIpKSB7XAogICAgICAgICAgICBteUNvbmZpZyB7XAogICAgICAgICAgICAgICAgc3RvcmVGaWxlIGZpbGUoUkVMRUFTRV9TVE9SRV9GSUxFKVwKICAgICAgICAgICAgICAgIHN0b3JlUGFzc3dvcmQgUkVMRUFTRV9TVE9SRV9QQVNTV09SRFwKICAgICAgICAgICAgICAgIGtleUFsaWFzIFJFTEVBU0VfS0VZX0FMSUFTXAogICAgICAgICAgICAgICAga2V5UGFzc3dvcmQgUkVMRUFTRV9LRVlfUEFTU1dPUkRcCiAgICAgICAgICAgICAgICB2MVNpZ25pbmdFbmFibGVkIHRydWVcCiAgICAgICAgICAgICAgICB2MlNpZ25pbmdFbmFibGVkIHRydWVcCiAgICAgICAgICAgICAgICBlbmFibGVWM1NpZ25pbmcgPSB0cnVlXAogICAgICAgICAgICAgICAgZW5hYmxlVjRTaWduaW5nID0gdHJ1ZVwKICAgICAgICAgICAgfVwKICAgICAgICB9XAogICAgfVwKXA=='
+          signingConfig='ICAgICAgICAgICAgaWYgKHByb2plY3QuaGFzUHJvcGVydHkoIlJFTEVBU0VfU1RPUkVfRklMRSIpKSB7XAogICAgICAgICAgICAgICAgc2lnbmluZ0NvbmZpZyBzaWduaW5nQ29uZmlncy5teUNvbmZpZ1wKICAgICAgICAgICAgfVwK'
+          signingConfigs="$(echo "$signingConfigs" | base64 -d)"
+          signingConfig="$(echo "$signingConfig" | base64 -d)"
+          sed -i -e "/defaultConfig {/i\\$signingConfigs " -e "/debug {/a\\$signingConfig " -e "/release {/a\\$signingConfig " app/build.gradle
+          cp -f .github/workflows/TVBoxOSC.jks app/TVBoxOSC.jks
+          {
+            echo "RELEASE_STORE_FILE=./TVBoxOSC.jks"
+            echo "RELEASE_KEY_ALIAS=TVBoxOSC"
+            echo "RELEASE_STORE_PASSWORD=TVBoxOSC"
+            echo "RELEASE_KEY_PASSWORD=TVBoxOSC"
+          } >> gradle.properties
+
+      - name: Build all release variants
+        run: |
+          chmod +x ./gradlew
+          java -version
+          python --version
+          ./gradlew assembleRelease --no-daemon --stacktrace --console=plain --warning-mode all
+
+      - name: Verify APK signatures and create checksums
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          find app/build/outputs/apk -type f -name '*.apk' -print0 | sort -z | while IFS= read -r -d '' apk; do
+            echo "===== $apk ====="
+            "$APKSIGNER" verify --verbose --print-certs "$apk"
+          done
+          find app/build/outputs/apk -type f -name '*.apk' -print0 | sort -z | xargs -0 sha256sum > release-apk-sha256.txt
+          cat release-apk-sha256.txt
+
+      - name: Upload signed release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVBoxOS-Media3-Release-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/**/*.apk
+            release-apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 30

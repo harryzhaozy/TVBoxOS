@@ -1,16 +1,27 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.Internal
+
 plugins {
     id 'com.android.library'
     id 'com.chaquo.python'
 }
 
+abstract class ChaquopyPackageAssetsCompatTask extends DefaultTask {
+    @Internal
+    abstract DirectoryProperty getOutputDir()
+}
+
 android {
-    compileSdk 33
+    namespace 'com.undcover.freedom.pyramid'
+    compileSdk 36
 
     defaultConfig {
-        minSdkVersion 19
+        minSdkVersion 23
         targetSdkVersion 28
         python {
-            buildPython("D:/Programs/Python/Python38/python.exe")
+            def pythonExecutable = System.getenv("PYTHON_EXECUTABLE") ?: "D:/Programs/Python/Python38/python.exe"
+            buildPython(pythonExecutable)
             pip {
                 install "lxml"
                 install "ujson"
@@ -67,7 +78,27 @@ android {
             python.srcDirs = ["src/python"]
         }
     }
-    buildToolsVersion '30.0.3'
+}
+
+// Chaquopy 15.0.1 expects package<Variant>Assets for Android library variants.
+// AGP 8.9 renamed this task to merge<Variant>Assets. Register a compatibility
+// task which runs after the library merge. The root build wires it before the
+// consuming app's merge task so the Python assets are present in the final APK.
+android.libraryVariants.all { variant ->
+    def capitalizedVariant = variant.name.capitalize()
+    def mergeTaskName = "merge${capitalizedVariant}Assets"
+    def packageTaskName = "package${capitalizedVariant}Assets"
+    def packageAssetsTask = tasks.register(packageTaskName, ChaquopyPackageAssetsCompatTask)
+
+    // Resolve the merge task lazily, after AGP has registered it. Avoid configuring
+    // another TaskProvider from inside a task-collection callback.
+    packageAssetsTask.configure {
+        dependsOn(mergeTaskName)
+        outputDir.set(project.providers.provider {
+            project.tasks.named(mergeTaskName).get().outputDir.get()
+        })
+    }
+
 }
 
 dependencies {

@@ -20,7 +20,10 @@ public class HawkConfig {
     public static final String PARSE_WEBVIEW = "parse_webview"; // true 系统 false xwalk
     public static final String IJK_CODEC = "ijk_codec";
     public static final String PLAY_TYPE = "play_type";//1 ijk 2 exo 10 MXPlayer
-    public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo 10 MXPlayer
+    public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo
+    public static final String LIVE_PLAYER_EXO_MIGRATED = "live_player_exo_migrated";
+    public static final String LIVE_PLAYER_EXO_MIGRATED_V2 = "live_player_exo_migrated_v2";
+    public static final String LIVE_PLAYER_EXO_MIGRATED_V3 = "live_player_exo_migrated_v3";
     public static final String PLAY_RENDER = "play_render"; //0 texture 2
     public static final String PLAY_SCALE = "play_scale"; //0 texture 2
     public static final String LIVE_PLAY_SCALE = "live_play_scale";
@@ -38,6 +41,7 @@ public class HawkConfig {
     public static final String LIVE_SHOW_NET_SPEED = "live_show_net_speed";
     public static final String LIVE_SHOW_RESOLUTION = "live_show_resolution";
     public static final String LIVE_SHOW_TIME = "live_show_time";
+    public static final String LIVE_VIDEO_DECODER_MODE = "live_video_decoder_mode"; // 0 auto, 1 hardware-only, 2 software-only
     public static final String FAST_SEARCH_MODE = "fast_search_mode";
     public static final String SUBTITLE_TEXT_SIZE = "subtitle_text_size";
     public static final String SUBTITLE_TIME_DELAY = "subtitle_time_delay";

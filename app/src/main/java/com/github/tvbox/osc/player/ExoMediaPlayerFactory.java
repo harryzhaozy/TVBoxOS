@@ -4,6 +4,7 @@ import android.content.Context;
 
 import xyz.doikki.videoplayer.player.PlayerFactory;
 
+/** Creates the normal single-player ExoPlayer instance. */
 public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     private final boolean mIsLivePlayback;
 
@@ -16,7 +17,7 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     }
 
     public static ExoMediaPlayerFactory create() {
-        return new ExoMediaPlayerFactory();
+        return new ExoMediaPlayerFactory(false);
     }
 
     public static ExoMediaPlayerFactory create(boolean isLivePlayback) {

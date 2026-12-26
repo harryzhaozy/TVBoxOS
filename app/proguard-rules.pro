@@ -172,6 +172,27 @@
   <fields>;
 }
 -keep,allowobfuscation,allowoptimization class * extends com.google.gson.reflect.TypeToken
+# XStream / Cling optional Java SE and XML integrations are not used on Android.
+# Keep the core XStream implementation, but ignore references to unavailable optional drivers.
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+-dontwarn javax.activation.**
+-dontwarn javax.swing.**
+-dontwarn javax.xml.bind.**
+-dontwarn javax.xml.stream.**
+-dontwarn net.sf.cglib.**
+-dontwarn nu.xom.**
+-dontwarn com.bea.xml.stream.**
+-dontwarn com.ctc.wstx.stax.**
+-dontwarn org.codehaus.jettison.**
+-dontwarn org.dom4j.**
+-dontwarn org.jdom.**
+-dontwarn org.jdom2.**
+-dontwarn org.joda.time.**
+-dontwarn org.kxml2.**
+-dontwarn org.xmlpull.mxp1.**
+-dontwarn org.seamless.swing.**
+
 #xstream
 -keep class com.thoughtworks.xstream.converters.extended.SubjectConverter { *; }
 -keep class com.thoughtworks.xstream.converters.extended.ThrowableConverter { *; }

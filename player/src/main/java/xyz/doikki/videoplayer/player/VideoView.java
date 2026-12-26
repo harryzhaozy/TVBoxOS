@@ -114,6 +114,8 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      */
     protected List<OnStateChangeListener> mOnStateChangeListeners;
 
+    private Runnable mOnRenderedFirstFrameListener;
+
     /**
      * 进度管理器，设置之后播放器会记录播放进度，以便下次播放恢复进度
      */
@@ -248,9 +250,22 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     protected void initPlayer() {
         mMediaPlayer = mPlayerFactory.createPlayer(getContext());
         mMediaPlayer.setPlayerEventListener(this);
+        mMediaPlayer.setLiveStream(isLiveStreamUrl(mUrl));
         setInitOptions();
         mMediaPlayer.initPlayer();
         setOptions();
+    }
+
+    private boolean isLiveStreamUrl(String url) {
+        if (TextUtils.isEmpty(url)) return false;
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        if ("rtp".equalsIgnoreCase(scheme) || "udp".equalsIgnoreCase(scheme)) {
+            return true;
+        }
+        String path = uri.getPath();
+        // rtp2httpd exposes multicast live streams through /rtp/<group>:<port>.
+        return path != null && path.startsWith("/rtp/");
     }
 
     /**
@@ -564,6 +579,9 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
             float volume = isMute ? 0.0f : 1.0f;
             mMediaPlayer.setVolume(volume, volume);
         }
+        if (!isMute && mAudioFocusHelper != null) {
+            mAudioFocusHelper.requestFocus();
+        }
     }
 
     /**
@@ -612,6 +630,24 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
+     * A real video frame has been rendered by the underlying player.
+     */
+    @Override
+    public void onRenderedFirstFrame() {
+        Runnable listener = mOnRenderedFirstFrameListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
+    /**
+     * Sets a one-shot or persistent callback for the first rendered video frame.
+     */
+    public void setOnRenderedFirstFrameListener(Runnable listener) {
+        mOnRenderedFirstFrameListener = listener;
+    }
+
+    /**
      * 视频播放出错回调
      */
     @Override
@@ -639,6 +675,14 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      */
     public int getCurrentPlayerState() {
         return mCurrentPlayerState;
+    }
+
+    /**
+     * Returns the current playback engine, or null before the player is initialized.
+     */
+    @Nullable
+    public P getMediaPlayer() {
+        return mMediaPlayer;
     }
 
     /**
@@ -748,7 +792,24 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      * 音频焦点，此播放器将做出相应反应，具体实现见{@link AudioFocusHelper}
      */
     public void setEnableAudioFocus(boolean enableAudioFocus) {
+        if (mEnableAudioFocus == enableAudioFocus) {
+            return;
+        }
         mEnableAudioFocus = enableAudioFocus;
+        if (!enableAudioFocus) {
+            if (mAudioFocusHelper != null) {
+                mAudioFocusHelper.abandonFocus();
+                mAudioFocusHelper = null;
+            }
+        } else if (mMediaPlayer != null && mAudioFocusHelper == null) {
+            // A standby player may be promoted after startPlay(), when audio
+            // focus was deliberately disabled. Create the helper on promotion
+            // so the already-running active player can acquire focus as well.
+            mAudioFocusHelper = new AudioFocusHelper(this);
+            if (!mIsMute) {
+                mAudioFocusHelper.requestFocus();
+            }
+        }
     }
 
     /**
