@@ -118,7 +118,6 @@ import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
 import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
-import com.github.tvbox.osc.player.ExoPlayer;
 
 /**
  * @author pj567
