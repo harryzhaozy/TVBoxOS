@@ -128,17 +128,7 @@ import com.github.tvbox.osc.player.ExoPlayer;
 public class LivePlayActivity extends BaseActivity {
     public static Context context;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
-    private FrameLayout liveRoot;
-    private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standbyVideoView;
-    private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standbyStateListenerView;
-    private VideoView.OnStateChangeListener standbyStateChangeListener;
     private LiveController liveController;
-    private boolean seamlessSwitchPending = false;
-    private long seamlessSwitchGeneration = 0L;
-    private String pendingSeamlessUrl;
-    private Map<String, String> pendingSeamlessHeaders;
-    private Runnable pendingSeamlessTimeout;
-    private static final long LIVE_SEAMLESS_SWITCH_TIMEOUT = 10000L;
     private View switchChannelSnapshotOverlay;
     private ImageView switchChannelSnapshotImage;
     private TextView tvChannelInfo;
@@ -277,7 +267,6 @@ public class LivePlayActivity extends BaseActivity {
         epgStringAddress = getConfiguredEpgAddress();
 
         setLoadSir(findViewById(R.id.live_root));
-        liveRoot = findViewById(R.id.live_root);
         mVideoView = findViewById(R.id.mVideoView);
         switchChannelSnapshotOverlay = findViewById(R.id.switchChannelSnapshotOverlay);
         switchChannelSnapshotImage = findViewById(R.id.switchChannelSnapshotImage);
@@ -1357,9 +1346,6 @@ public class LivePlayActivity extends BaseActivity {
     protected void onPause() {
         super.onPause();
         if (mVideoView != null && !exitingLivePlay) {
-            if (seamlessSwitchPending) {
-                fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
-            }
             mVideoView.pause();
         }
     }
@@ -1369,15 +1355,6 @@ public class LivePlayActivity extends BaseActivity {
         super.onDestroy();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
         hideSwitchChannelSnapshot();
-        cancelPendingSeamlessSwitch();
-        detachStandbyStateListener();
-        if (standbyVideoView != null) {
-            standbyVideoView.release();
-            if (standbyVideoView.getParent() instanceof ViewGroup) {
-                ((ViewGroup) standbyVideoView.getParent()).removeView(standbyVideoView);
-            }
-            standbyVideoView = null;
-        }
         if (mVideoView != null) {
             mVideoView.release();
             mVideoView = null;
@@ -1832,9 +1809,6 @@ public class LivePlayActivity extends BaseActivity {
         if (groupChannels == null || groupChannels.isEmpty() || liveChannelIndex < 0 || liveChannelIndex >= groupChannels.size()) {
             return false;
         }
-        if (seamlessSwitchPending) {
-            cancelPendingSeamlessSwitch();
-        }
         boolean showPreviousFrame = currentLiveChannelItem != null && mVideoView != null && mVideoView.isPlaying();
         int previousLivePlayerType = livePlayerManager.getLivePlayerType();
         allowLiveSwitchPlayer = true;
@@ -1863,11 +1837,6 @@ public class LivePlayActivity extends BaseActivity {
             Map<String, String> headers = liveChannelHeader();
             if(headers!=null)LOG.i("echo-"+headers.toString());
             String liveUrl = currentLiveChannelItem.getUrl();
-            if (tryStartSeamlessSwitch(liveUrl, headers, showPreviousFrame, previousLivePlayerType)) {
-                showResolutionAfterChannelSwitch();
-                loadEpgAfterChannelStarted();
-                return true;
-            }
             if (showPreviousFrame) {
                 showSwitchChannelSnapshot();
             } else {
@@ -1888,147 +1857,8 @@ public class LivePlayActivity extends BaseActivity {
         return true;
     }
 
-    /**
-     * Diagnostic experiment: use SurfaceView for both active and standby live
-     * players. This isolates the alternating SurfaceView/TextureView render
-     * path while keeping the existing dual-player and first-frame promotion flow.
-     * Verify standby alpha/visibility and surface stacking on target devices.
-     */
-    private boolean tryStartSeamlessSwitch(String url, Map<String, String> headers,
-                                           boolean showPreviousFrame, int previousPlayerType) {
-        if (TextUtils.isEmpty(url) || liveRoot == null || mVideoView == null
-                || !showPreviousFrame || previousPlayerType != 2
-                || livePlayerManager.getLivePlayerType() != 2
-                || isSHIYI || isBack || exitingLivePlay || !mVideoView.isPlaying()) {
-            return false;
-        }
-
-        ensureStandbyVideoView();
-        if (standbyVideoView == null) return false;
-
-        final long generation = ++seamlessSwitchGeneration;
-        seamlessSwitchPending = true;
-        pendingSeamlessUrl = url;
-        pendingSeamlessHeaders = headers == null ? null : new HashMap<>(headers);
-
-        final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
-        String activeVideoDecoderName = null;
-        String activeVideoMimeType = null;
-        boolean avoidHardwareAvcForStandby = false;
-        boolean activeDecoderTypeKnown = false;
-        xyz.doikki.videoplayer.player.AbstractPlayer activePlayer = mVideoView.getMediaPlayer();
-        if (activePlayer instanceof ExoPlayer) {
-            ExoPlayer activeExoPlayer = (ExoPlayer) activePlayer;
-            activeVideoDecoderName = activeExoPlayer.getVideoDecoderName();
-            activeVideoMimeType = activeExoPlayer.getVideoDecoderMimeType();
-            activeDecoderTypeKnown = activeExoPlayer.isVideoDecoderTypeKnown();
-            avoidHardwareAvcForStandby = activeDecoderTypeKnown
-                    && activeExoPlayer.isUsingHardwareVideoDecoder()
-                    && androidx.media3.common.MimeTypes.VIDEO_H264.equalsIgnoreCase(activeVideoMimeType);
-        }
-        LOG.i("echo-live-seamless-decoder-policy active="
-                + (activeVideoDecoderName == null ? "unknown" : activeVideoDecoderName)
-                + ", activeMime=" + (activeVideoMimeType == null ? "unknown" : activeVideoMimeType)
-                + ", typeKnown=" + activeDecoderTypeKnown
-                + ", activeHardware=" + avoidHardwareAvcForStandby
-                + ", action=configure-standby-before-start");
-        standby.release();
-        ((VideoView) standby).setPlayerFactory(
-                ExoMediaPlayerFactory.createLiveStandby(
-                        activeVideoDecoderName, activeVideoMimeType, avoidHardwareAvcForStandby));
-        standby.setRenderViewFactory(SurfaceRenderViewFactory.create());
-        standby.setPlayerBackgroundColor(Color.TRANSPARENT);
-        standby.setAlpha(0f);
-        standby.setVisibility(View.VISIBLE);
-        standby.setMute(true);
-        standby.setUrl(url, pendingSeamlessHeaders);
-        standby.setOnRenderedFirstFrameListener(new Runnable() {
-            @Override
-            public void run() {
-                mHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        completeSeamlessSwitch(generation);
-                    }
-                });
-            }
-        });
-
-        if (pendingSeamlessTimeout != null) {
-            mHandler.removeCallbacks(pendingSeamlessTimeout);
-        }
-        pendingSeamlessTimeout = new Runnable() {
-            @Override
-            public void run() {
-                LOG.i("echo-live-seamless-first-frame-timeout generation=" + generation
-                        + ", timeoutMs=" + LIVE_SEAMLESS_SWITCH_TIMEOUT
-                        + ", action=release-standby-and-use-main-player");
-                fallbackPendingSeamlessSwitch(generation);
-            }
-        };
-        mHandler.postDelayed(pendingSeamlessTimeout, LIVE_SEAMLESS_SWITCH_TIMEOUT);
-
-        try {
-            standby.start();
-            // A reused former main player may have an active watchdog. Disable
-            // it while this view is loading the next channel in the background.
-            xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = standby.getMediaPlayer();
-            if (standbyPlayer instanceof ExoPlayer) {
-                final ExoPlayer standbyExoPlayer = (ExoPlayer) standbyPlayer;
-                standbyExoPlayer.deactivateLivePlayback();
-                standbyExoPlayer.setOnVideoDecoderInitializedListener(
-                        new ExoPlayer.OnVideoDecoderInitializedListener() {
-                            @Override
-                            public void onVideoDecoderInitialized(String decoderName) {
-                                if (decoderName == null || decoderName.trim().isEmpty()) {
-                                    return;
-                                }
-                                LOG.i("echo-live-seamless-standby-decoder-initialized decoder="
-                                        + decoderName
-                                        + ", software="
-                                        + standbyExoPlayer.isUsingSoftwareVideoDecoder()
-                                        + ", action=wait-for-first-frame");
-                            }
-                        });
-            } else {
-                LOG.i("echo-live-seamless-standby-player-unverified action=fallback");
-                fallbackPendingSeamlessSwitch(generation, "standby-player-unverified");
-            }
-            return true;
-        } catch (Throwable error) {
-            fallbackPendingSeamlessSwitch(generation);
-            return true;
-        }
-    }
-
-    private void ensureStandbyVideoView() {
-        if (standbyVideoView == null) {
-            standbyVideoView = new VideoView<>(this);
-            attachStandbyStateListener(standbyVideoView);
-        }
-        configureStandbyLiveVideoView(standbyVideoView);
-
-        ViewGroup parent = (ViewGroup) standbyVideoView.getParent();
-        if (parent != null) {
-            parent.removeView(standbyVideoView);
-        }
-        int insertAt = switchChannelSnapshotOverlay == null
-                ? liveRoot.getChildCount()
-                : liveRoot.indexOfChild(switchChannelSnapshotOverlay);
-        if (insertAt < 0) insertAt = liveRoot.getChildCount();
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        liveRoot.addView(standbyVideoView, insertAt, params);
-        standbyVideoView.setAlpha(0f);
-        standbyVideoView.setVisibility(View.INVISIBLE);
-    }
-
-    /**
-     * Configure options that belong to the active live-player role. Updating a
-     * factory does not recreate the current engine, so a promoted standby
-     * player continues rendering its already-visible first frame.
-     */
-    private void configureActiveLiveVideoView(
+    /** Configure the single live player with the normal Media3 live-playback settings. */
+    private void configureLiveVideoView(
             VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
         if (videoView == null) return;
         ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.create(true));
@@ -2037,186 +1867,6 @@ public class LivePlayActivity extends BaseActivity {
         videoView.setProgressManager(null);
         videoView.setPlayerBackgroundColor(Color.BLACK);
         videoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
-    }
-
-    /**
-     * Configure options that belong to the standby role. The diagnostic build
-     * intentionally uses SurfaceView here as well as for the active role, so
-     * both alternating VideoViews use the same render implementation.
-     */
-    private void configureStandbyLiveVideoView(
-            VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
-        if (videoView == null) return;
-        ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
-        videoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
-        videoView.setEnableAudioFocus(false);
-        videoView.setProgressManager(null);
-        videoView.setPlayerBackgroundColor(Color.TRANSPARENT);
-        videoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
-        videoView.setMute(true);
-    }
-
-    /**
-     * Keep the error listener attached to whichever VideoView currently has the standby role.
-     * The two VideoViews exchange roles after every successful seamless switch.
-     */
-    private void attachStandbyStateListener(
-            final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> targetView) {
-        if (targetView == null || standbyStateListenerView == targetView) return;
-        if (standbyStateListenerView != null && standbyStateChangeListener != null) {
-            standbyStateListenerView.removeOnStateChangeListener(standbyStateChangeListener);
-        }
-        standbyStateListenerView = targetView;
-        standbyStateChangeListener = new VideoView.SimpleOnStateChangeListener() {
-            @Override
-            public void onPlayStateChanged(int playState) {
-                if (standbyVideoView == targetView
-                        && targetView.getCurrentPlayState() == playState
-                        && seamlessSwitchPending
-                        && (playState == VideoView.STATE_ERROR
-                        || playState == VideoView.STATE_PLAYBACK_COMPLETED)) {
-                    fallbackPendingSeamlessSwitch(seamlessSwitchGeneration);
-                }
-            }
-        };
-        targetView.addOnStateChangeListener(standbyStateChangeListener);
-    }
-
-    private void detachStandbyStateListener() {
-        if (standbyStateListenerView != null && standbyStateChangeListener != null) {
-            standbyStateListenerView.removeOnStateChangeListener(standbyStateChangeListener);
-        }
-        standbyStateListenerView = null;
-        standbyStateChangeListener = null;
-    }
-
-    private void completeSeamlessSwitch(long generation) {
-        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration
-                || standbyVideoView == null || mVideoView == null) {
-            return;
-        }
-
-        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> newVideoView = standbyVideoView;
-        xyz.doikki.videoplayer.player.AbstractPlayer standbyPlayer = newVideoView.getMediaPlayer();
-        if (!(standbyPlayer instanceof ExoPlayer)) {
-            LOG.i("echo-live-seamless-standby-player-unverified action=fallback");
-            fallbackPendingSeamlessSwitch(generation, "standby-player-unverified");
-            return;
-        }
-        ExoPlayer standbyExoPlayer = (ExoPlayer) standbyPlayer;
-        if (!standbyExoPlayer.hasVideoDecoderInitialized()) {
-            LOG.i("echo-live-seamless-standby-decoder-unknown action=fallback");
-            fallbackPendingSeamlessSwitch(generation, "standby-decoder-unknown");
-            return;
-        }
-        boolean softwareDecoder = standbyExoPlayer.isUsingSoftwareVideoDecoder();
-        String decoderName = standbyExoPlayer.getVideoDecoderName();
-        LOG.i("echo-live-seamless-first-frame-ready generation=" + generation
-                + ", decoder=" + decoderName
-                + ", software=" + softwareDecoder
-                + ", action=promote-standby-player");
-        // The standby decoder has been verified. Detach the Activity callback
-        // before changing player roles so the promoted player cannot retain a
-        // stale standby-switch listener.
-        standbyExoPlayer.setOnVideoDecoderInitializedListener(null);
-        VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> oldVideoView = mVideoView;
-        boolean oldMuted = oldVideoView.isMute();
-
-        if (!oldVideoView.isPlaying()) {
-            newVideoView.pause();
-        }
-        newVideoView.setMute(oldMuted);
-        newVideoView.setAlpha(1f);
-        newVideoView.setVisibility(View.VISIBLE);
-
-        if (pendingSeamlessTimeout != null) {
-            mHandler.removeCallbacks(pendingSeamlessTimeout);
-            pendingSeamlessTimeout = null;
-        }
-        seamlessSwitchPending = false;
-        pendingSeamlessUrl = null;
-        pendingSeamlessHeaders = null;
-        newVideoView.setOnRenderedFirstFrameListener(null);
-
-        // Move the single controller to the new active view before releasing A.
-        oldVideoView.setVideoController(null);
-        newVideoView.setVideoController(liveController);
-        mVideoView = newVideoView;
-        // The first standby instance was created with standby-only monitoring
-        // disabled. It is now the active live player and must start watchdogs.
-        xyz.doikki.videoplayer.player.AbstractPlayer promotedPlayer = newVideoView.getMediaPlayer();
-        if (promotedPlayer instanceof ExoPlayer) {
-            ((ExoPlayer) promotedPlayer).activateLivePlayback();
-        }
-
-        // Factories and view-level options belong to the active/standby role,
-        // not to the VideoView instance. The promoted player keeps its current
-        // SurfaceView and decoder; these factories apply only if a later start
-        // creates a new engine/render view.
-        configureActiveLiveVideoView(newVideoView);
-
-        oldVideoView.release();
-        configureStandbyLiveVideoView(oldVideoView);
-        oldVideoView.setAlpha(0f);
-        oldVideoView.setVisibility(View.INVISIBLE);
-        standbyVideoView = oldVideoView;
-        attachStandbyStateListener(standbyVideoView);
-
-        hideSwitchChannelSnapshot();
-        showResolutionAfterChannelSwitch();
-    }
-
-    private void fallbackPendingSeamlessSwitch(long generation) {
-        fallbackPendingSeamlessSwitch(generation, "standby-not-ready");
-    }
-
-    private void fallbackPendingSeamlessSwitch(long generation, String reason) {
-        if (!seamlessSwitchPending || generation != seamlessSwitchGeneration) return;
-        LOG.i("echo-live-seamless-fallback generation=" + generation
-                + ", reason=" + reason);
-
-        String url = pendingSeamlessUrl;
-        Map<String, String> headers = pendingSeamlessHeaders == null
-                ? null : new HashMap<>(pendingSeamlessHeaders);
-        seamlessSwitchPending = false;
-        pendingSeamlessUrl = null;
-        pendingSeamlessHeaders = null;
-        if (pendingSeamlessTimeout != null) {
-            mHandler.removeCallbacks(pendingSeamlessTimeout);
-            pendingSeamlessTimeout = null;
-        }
-
-        if (standbyVideoView != null) {
-            standbyVideoView.setOnRenderedFirstFrameListener(null);
-            standbyVideoView.release();
-            standbyVideoView.setAlpha(0f);
-            standbyVideoView.setVisibility(View.INVISIBLE);
-        }
-        if (TextUtils.isEmpty(url) || mVideoView == null) return;
-
-        showSwitchChannelSnapshot();
-        mVideoView.release();
-        mVideoView.setUrl(url, headers);
-        mVideoView.start();
-        showResolutionAfterChannelSwitch();
-    }
-
-    private void cancelPendingSeamlessSwitch() {
-        if (!seamlessSwitchPending) return;
-        ++seamlessSwitchGeneration;
-        seamlessSwitchPending = false;
-        pendingSeamlessUrl = null;
-        pendingSeamlessHeaders = null;
-        if (pendingSeamlessTimeout != null) {
-            mHandler.removeCallbacks(pendingSeamlessTimeout);
-            pendingSeamlessTimeout = null;
-        }
-        if (standbyVideoView != null) {
-            standbyVideoView.setOnRenderedFirstFrameListener(null);
-            standbyVideoView.release();
-            standbyVideoView.setAlpha(0f);
-            standbyVideoView.setVisibility(View.INVISIBLE);
-        }
     }
 
     private boolean canReusePlayer(int previousLivePlayerType) {
@@ -3427,7 +3077,7 @@ public class LivePlayActivity extends BaseActivity {
         // give the initial Exo live player its live-specific factory here.
         // Keep the user's IJK selection untouched.
         if (livePlayerManager.getLivePlayerType() == 2) {
-            configureActiveLiveVideoView(mVideoView);
+            configureLiveVideoView(mVideoView);
         }
         showTime();
         showNetSpeed();
