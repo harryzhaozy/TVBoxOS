@@ -2948,9 +2948,6 @@ public class LivePlayActivity extends BaseActivity {
             case 6:
                 liveSettingItemAdapter.selectItem(getCurrentLiveApiHistoryIndex(), true, true);
                 break;
-            case 7:
-                liveSettingItemAdapter.selectItem(Hawk.get(HawkConfig.LIVE_VIDEO_DECODER_MODE, 0), true, true);
-                break;
         }
         int scrollToPosition = liveSettingItemAdapter.getSelectedItemIndex();
         if (scrollToPosition < 0) scrollToPosition = 0;
@@ -3076,31 +3073,6 @@ public class LivePlayActivity extends BaseActivity {
                 }
                 refreshLiveChannelListAndPlay(currentChannelName, currentSourceIndex);
                 break;
-            case 7: {//AVC视频解码测试
-                if (position < 0 || position > 2) break;
-                int oldMode = Hawk.get(HawkConfig.LIVE_VIDEO_DECODER_MODE, 0);
-                liveSettingItemAdapter.selectItem(position, true, true);
-                if (oldMode == position) break;
-                Hawk.put(HawkConfig.LIVE_VIDEO_DECODER_MODE, position);
-                LOG.i("echo-live-video-decoder-test-mode changed old=" + oldMode + ", new=" + position
-                        + ", label=" + (position == 1 ? "hardware-first"
-                                : position == 2 ? "software-first" : "auto"));
-                // Recreate both live engines so the new selector applies immediately and
-                // remains consistent when the two VideoViews exchange active/standby roles.
-                if (standbyVideoView != null) {
-                    standbyVideoView.release();
-                    configureStandbyLiveVideoView(standbyVideoView);
-                }
-                if (mVideoView != null && currentLiveChannelItem != null) {
-                    mVideoView.release();
-                    configureActiveLiveVideoView(mVideoView);
-                    mVideoView.setUrl(currentLiveChannelItem.getUrl(), liveChannelHeader());
-                    mVideoView.start();
-                }
-                Toast.makeText(this, "AVC解码测试模式：" + liveSettingItemAdapter.getData().get(position).getItemName(),
-                        Toast.LENGTH_SHORT).show();
-                break;
-            }
             case 6: {//配置切换
                 ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
                 if (history.isEmpty() || position < 0 || position >= history.size()) break;
@@ -3494,6 +3466,8 @@ public class LivePlayActivity extends BaseActivity {
             if (group == null) continue;
             int groupIndex = group.getGroupIndex();
             if (!showChannelOptions && groupIndex >= 0 && groupIndex <= 2) continue;
+            // AVC decoder selection is delegated to Media3; hide the obsolete test group.
+            if (groupIndex == 7) continue;
             visibleGroups.add(group);
         }
         return visibleGroups;
@@ -3507,10 +3481,6 @@ public class LivePlayActivity extends BaseActivity {
         liveSettingGroupList.get(4).getLiveSettingItems().get(1).setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_NET_SPEED, false));
         liveSettingGroupList.get(4).getLiveSettingItems().get(2).setItemSelected(Hawk.get(HawkConfig.LIVE_CHANNEL_REVERSE, false));
         liveSettingGroupList.get(4).getLiveSettingItems().get(3).setItemSelected(Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false));
-        int videoDecoderMode = Hawk.get(HawkConfig.LIVE_VIDEO_DECODER_MODE, 0);
-        if (videoDecoderMode >= 0 && videoDecoderMode < liveSettingGroupList.get(7).getLiveSettingItems().size()) {
-            liveSettingGroupList.get(7).getLiveSettingItems().get(videoDecoderMode).setItemSelected(true);
-        }
         int liveGroupIndex = ApiConfig.getLiveGroupIndex();
         if (liveGroupIndex >= 0 && liveGroupIndex < liveSettingGroupList.get(5).getLiveSettingItems().size()) {
             liveSettingGroupList.get(5).getLiveSettingItems().get(liveGroupIndex).setItemSelected(true);
