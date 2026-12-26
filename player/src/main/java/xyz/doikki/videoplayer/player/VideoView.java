@@ -579,6 +579,9 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
             float volume = isMute ? 0.0f : 1.0f;
             mMediaPlayer.setVolume(volume, volume);
         }
+        if (!isMute && mAudioFocusHelper != null) {
+            mAudioFocusHelper.requestFocus();
+        }
     }
 
     /**
@@ -789,7 +792,24 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
      * 音频焦点，此播放器将做出相应反应，具体实现见{@link AudioFocusHelper}
      */
     public void setEnableAudioFocus(boolean enableAudioFocus) {
+        if (mEnableAudioFocus == enableAudioFocus) {
+            return;
+        }
         mEnableAudioFocus = enableAudioFocus;
+        if (!enableAudioFocus) {
+            if (mAudioFocusHelper != null) {
+                mAudioFocusHelper.abandonFocus();
+                mAudioFocusHelper = null;
+            }
+        } else if (mMediaPlayer != null && mAudioFocusHelper == null) {
+            // A standby player may be promoted after startPlay(), when audio
+            // focus was deliberately disabled. Create the helper on promotion
+            // so the already-running active player can acquire focus as well.
+            mAudioFocusHelper = new AudioFocusHelper(this);
+            if (!mIsMute) {
+                mAudioFocusHelper.requestFocus();
+            }
+        }
     }
 
     /**
