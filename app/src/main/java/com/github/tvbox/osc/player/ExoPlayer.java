@@ -17,6 +17,8 @@ import androidx.media3.common.Format;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.exoplayer.RenderersFactory;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.DecoderCounters;
@@ -157,6 +159,16 @@ public class ExoPlayer extends ExoMediaPlayer {
                 DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         setLoadControl(loadControlBuilder.build());
         setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
+        if (isLivePlayback) {
+            // Match MyTV's live track-selection defaults: don't impose a 1080p cap
+            // and select the highest supported rendition when a source exposes variants.
+            DefaultTrackSelector liveTrackSelector = new DefaultTrackSelector(context);
+            liveTrackSelector.setParameters(liveTrackSelector.buildUponParameters()
+                    .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                    .setForceHighestSupportedBitrate(true)
+                    .build());
+            setTrackSelector(liveTrackSelector);
+        }
         memory = AudioTrackMemory.getInstance(context);
     }
 
@@ -264,6 +276,13 @@ public class ExoPlayer extends ExoMediaPlayer {
             }
         });
         LOG.i("echo-exo-cues-listener-ready");
+    }
+
+    @Override
+    public void setLiveStream(boolean liveStream) {
+        // LivePlayActivity creates this player for every IPTV channel, including HTTP/HLS
+        // URLs which the generic VideoView URL heuristic cannot identify as live.
+        super.setLiveStream(liveStream || activeLivePlayback);
     }
 
     @Override
@@ -893,6 +912,33 @@ public class ExoPlayer extends ExoMediaPlayer {
         }
 
         @Override
+        protected void buildVideoRenderers(Context context, int extensionRendererMode,
+                                           MediaCodecSelector mediaCodecSelector,
+                                           boolean enableDecoderFallback, Handler eventHandler,
+                                           VideoRendererEventListener eventListener,
+                                           long allowedVideoJoiningTimeMs, ArrayList<Renderer> out) {
+            int firstRendererIndex = out.size();
+            super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector,
+                    enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
+            for (int i = firstRendererIndex; i < out.size(); i++) {
+                if (out.get(i) instanceof MediaCodecVideoRenderer) {
+                    MediaCodecVideoRenderer.Builder builder = new MediaCodecVideoRenderer.Builder(context)
+                            .setCodecAdapterFactory(getCodecAdapterFactory())
+                            .setMediaCodecSelector(mediaCodecSelector)
+                            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                            .setEnableDecoderFallback(enableDecoderFallback)
+                            .setEventHandler(eventHandler)
+                            .setEventListener(eventListener)
+                            .setMaxDroppedFramesToNotify(
+                                    DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+                            .setExpandCodecMaxSizeForSingleFormat(true);
+                    out.set(i, new ExpandableMediaCodecVideoRenderer(builder));
+                    break;
+                }
+            }
+        }
+
+        @Override
         protected void buildTextRenderers(Context context, TextOutput output, Looper outputLooper,
                                           int extensionRendererMode, ArrayList<Renderer> out) {
             int firstRendererIndex = out.size();
@@ -903,6 +949,13 @@ public class ExoPlayer extends ExoMediaPlayer {
                         new Class<?>[]{Renderer.class},
                         new SubtitleOffsetRendererHandler(renderer, subtitleDelayProvider)));
             }
+        }
+    }
+
+    /** Uses MyTV's single-format codec size expansion to improve cross-channel decoder reuse. */
+    private static final class ExpandableMediaCodecVideoRenderer extends MediaCodecVideoRenderer {
+        ExpandableMediaCodecVideoRenderer(MediaCodecVideoRenderer.Builder builder) {
+            super(builder);
         }
     }
 
