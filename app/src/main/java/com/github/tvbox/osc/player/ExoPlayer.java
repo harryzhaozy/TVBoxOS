@@ -315,30 +315,6 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
 
-    /**
-     * Disable active-player recovery while this player is preparing a background channel.
-     */
-    public void deactivateLivePlayback() {
-        activeLivePlayback = false;
-        vodPlaybackReady = false;
-        if (bufferingHandler != null) {
-            bufferingHandler.removeCallbacks(liveVideoStallCheck);
-            bufferingHandler.removeCallbacks(liveBufferingRecovery);
-        }
-        resetLiveVideoStallSample();
-    }
-
-    /**
-     * Called when a seamless-switch standby player becomes the visible main player.
-     */
-    public void activateLivePlayback() {
-        activeLivePlayback = true;
-        vodPlaybackReady = false;
-        if (bufferingHandler != null) bufferingHandler.removeCallbacks(bufferingTimeout);
-        scheduleLiveVideoStallCheck();
-        scheduleLiveBufferingRecovery();
-    }
-
     public String getVideoDecoderName() {
         return videoDecoderName;
     }
