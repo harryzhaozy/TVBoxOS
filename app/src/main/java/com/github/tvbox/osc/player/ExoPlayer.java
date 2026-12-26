@@ -52,10 +52,6 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
-    private final boolean standbyPlayer;
-    private final String activeVideoDecoderName;
-    private final String activeVideoMimeType;
-    private final boolean avoidHardwareAvcForStandby;
     private volatile String videoDecoderName;
     private volatile String videoDecoderMimeType;
     private volatile Format videoInputFormat;
@@ -146,46 +142,21 @@ public class ExoPlayer extends ExoMediaPlayer {
     };
 
     public ExoPlayer(Context context) {
-        this(context, false, false);
+        this(context, false);
     }
 
     public ExoPlayer(Context context, boolean isLivePlayback) {
-        this(context, isLivePlayback, false);
-    }
-
-    public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
-        this(context, isLivePlayback, isStandbyPlayer, null, null, false);
-    }
-
-    public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer,
-                     String activeVideoDecoderName, String activeVideoMimeType,
-                     boolean avoidHardwareAvcForStandby) {
         super(context);
-        standbyPlayer = isStandbyPlayer;
-        this.activeVideoDecoderName = activeVideoDecoderName;
-        this.activeVideoMimeType = activeVideoMimeType;
-        this.avoidHardwareAvcForStandby = avoidHardwareAvcForStandby;
-        // A normal VOD player must not run live-output stall monitoring.
-        // Standby players become active live players only after promotion.
-        activeLivePlayback = isLivePlayback && !isStandbyPlayer;
+        // A VOD player must not run live-output stall monitoring.
+        activeLivePlayback = isLivePlayback;
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
-        if (isStandbyPlayer) {
-            // The standby player only needs enough data to reach its first rendered frame.
-            // Keep its allocation bounded while the active player continues decoding.
-            loadControlBuilder
-                    .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
-                    .setTargetBufferBytes(12 * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(false);
-        } else {
-            loadControlBuilder.setBufferDurationsMs(
-                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                    isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
-        }
+        loadControlBuilder.setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         setLoadControl(loadControlBuilder.build());
-        setRenderersFactory(buildRenderersFactory(context, isLivePlayback, activeVideoDecoderName,
-                activeVideoMimeType));
+        setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
         memory = AudioTrackMemory.getInstance(context);
     }
 
@@ -210,8 +181,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 LOG.i("echo-exo-video-input-format mime=" + videoDecoderMimeType
                         + ", decoder=" + (decoderName == null ? "unknown" : decoderName)
                         + ", hardware=" + (videoDecoderHardwareAccelerated == null
-                                ? "unknown" : videoDecoderHardwareAccelerated.toString())
-                        + ", standby=" + standbyPlayer);
+                                ? "unknown" : videoDecoderHardwareAccelerated.toString()));
             }
 
             @Override
@@ -228,14 +198,12 @@ public class ExoPlayer extends ExoMediaPlayer {
                     classifyVideoDecoder(decoderName, activeVideoFormat.sampleMimeType);
                 } else {
                     LOG.i("echo-exo-video-decoder-format-missing name=" + decoderName
-                            + ", standby=" + standbyPlayer
                             + ", awaiting-input-format=true");
                 }
                 LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
                         + ", mime=" + (videoDecoderMimeType == null ? "unknown" : videoDecoderMimeType)
                         + ", hardware=" + (videoDecoderHardwareAccelerated == null
                                 ? "unknown" : videoDecoderHardwareAccelerated.toString())
-                        + ", standby=" + standbyPlayer
                         + ", initializationMs=" + initializationDurationMs);
                 OnVideoDecoderInitializedListener listener = videoDecoderInitializedListener;
                 if (listener != null) {
@@ -247,7 +215,6 @@ public class ExoPlayer extends ExoMediaPlayer {
             public void onAudioDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
                                                   long initializedTimestampMs, long initializationDurationMs) {
                 LOG.i("echo-exo-audio-decoder-initialized name=" + decoderName
-                        + ", standby=" + standbyPlayer
                         + ", initializationMs=" + initializationDurationMs);
             }
         });
@@ -568,9 +535,7 @@ public class ExoPlayer extends ExoMediaPlayer {
         return names.length() == 0 ? "none" : names.toString();
     }
 
-    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback,
-                                                   final String activeDecoderName,
-                                                   final String activeVideoMimeType) {
+    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
