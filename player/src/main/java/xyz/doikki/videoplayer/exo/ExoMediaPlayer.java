@@ -165,8 +165,13 @@ mInternalPlayer = new ExoPlayer.Builder(mAppContext)
     @Override
     public void reset() {
         if (mInternalPlayer != null) {
-            mInternalPlayer.stop();
-            mInternalPlayer.clearMediaItems();
+            // Match MyTV's live source-switch path: keep the player and renderers alive.
+            // The next prepareAsync() replaces the old MediaSource directly, allowing
+            // MediaCodecRenderer to reuse a compatible decoder and the existing Surface.
+            if (!mIsLiveStream) {
+                mInternalPlayer.stop();
+                mInternalPlayer.clearMediaItems();
+            }
             mIsPreparing = false;
             mRetriedAsHls = false;
         }
