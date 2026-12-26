@@ -608,73 +608,8 @@ public class ExoPlayer extends ExoMediaPlayer {
                     if (requiredDecoder == null) {
                         List<MediaCodecInfo> available =
                                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
-                        if (!MimeTypes.VIDEO_H264.equalsIgnoreCase(mimeType)) {
-                            return available;
-                        }
-
-                        // Strict AVC decoder mode: never mix hardware and software candidates.
-                        // Audio decoder selection above is deliberately unchanged.
-                        if (liveVideoDecoderMode == 1 || liveVideoDecoderMode == 2) {
-                            List<MediaCodecInfo> selected = new ArrayList<>();
-                            for (MediaCodecInfo decoder : available) {
-                                boolean software = decoder.softwareOnly;
-                                if ((liveVideoDecoderMode == 1 && !software)
-                                        || (liveVideoDecoderMode == 2 && software)) {
-                                    selected.add(decoder);
-                                }
-                            }
-                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                    + ", mode=" + (liveVideoDecoderMode == 1
-                                            ? "hardware-only" : "software-only")
-                                    + ", available=" + getDecoderNames(available)
-                                    + ", selected=" + getDecoderNames(selected)
-                                    + ", excluded=" + (selected.isEmpty()
-                                            ? "all" : "opposite-decoder-type"));
-                            // Returning an empty list intentionally fails preparation when the
-                            // requested decoder type is unavailable; do not silently cross-fallback.
-                            return selected;
-                        }
-
-                        if (activeDecoderName == null || activeDecoderName.trim().isEmpty()
-                                || !MimeTypes.VIDEO_H264.equalsIgnoreCase(activeVideoMimeType)) {
-                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                    + ", active=unknown, strategy=default");
-                            return available;
-                        }
-
-                        if (!avoidHardwareAvcForStandby) {
-                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                    + ", active=" + activeDecoderName
-                                    + ", activeHardware="
-                                    + (activeDecoderName == null ? "unknown" : "false")
-                                    + ", strategy=default");
-                            return available;
-                        }
-
-                        List<MediaCodecInfo> preferred = new ArrayList<>();
-                        List<MediaCodecInfo> remaining = new ArrayList<>();
-                        for (MediaCodecInfo decoder : available) {
-                            if (decoder.softwareOnly) {
-                                preferred.add(decoder);
-                            } else {
-                                remaining.add(decoder);
-                            }
-                        }
-                        if (!preferred.isEmpty()) {
-                            preferred.addAll(remaining);
-                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                    + ", active=" + activeDecoderName
-                                    + ", activeMime=" + activeVideoMimeType
-                                    + ", activeHardware=true, available=" + getDecoderNames(available)
-                                    + ", selected=" + getDecoderNames(preferred)
-                                    + ", strategy=software-first-with-hardware-fallback");
-                            return preferred;
-                        }
-                        LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                + ", active=" + activeDecoderName
-                                + ", activeMime=" + activeVideoMimeType
-                                + ", activeHardware=true, available=" + getDecoderNames(available)
-                                + ", strategy=default-no-software-codec");
+                        // Match MyTV's Media3 approach: leave video decoder selection to
+                        // Media3/Android. Keep the explicit live audio decoder overrides above.
                         return available;
                     }
 
