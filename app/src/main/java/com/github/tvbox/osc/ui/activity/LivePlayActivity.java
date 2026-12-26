@@ -9,7 +9,6 @@ import android.animation.IntEvaluator;
 import android.animation.ObjectAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.CountDownTimer;
@@ -128,8 +127,6 @@ public class LivePlayActivity extends BaseActivity {
     public static Context context;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
     private LiveController liveController;
-    private View switchChannelSnapshotOverlay;
-    private ImageView switchChannelSnapshotImage;
     private TextView tvChannelInfo;
     private TextView tvTime;
     private TextView tvNetSpeed;
@@ -267,8 +264,6 @@ public class LivePlayActivity extends BaseActivity {
 
         setLoadSir(findViewById(R.id.live_root));
         mVideoView = findViewById(R.id.mVideoView);
-        switchChannelSnapshotOverlay = findViewById(R.id.switchChannelSnapshotOverlay);
-        switchChannelSnapshotImage = findViewById(R.id.switchChannelSnapshotImage);
 
         tvLeftChannelListLayout = findViewById(R.id.tvLeftChannnelListLayout);
         mChannelGroupView = findViewById(R.id.mGroupGridView);
@@ -1353,7 +1348,6 @@ public class LivePlayActivity extends BaseActivity {
     protected void onDestroy() {
         super.onDestroy();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
-        hideSwitchChannelSnapshot();
         if (mVideoView != null) {
             mVideoView.release();
             mVideoView = null;
@@ -1768,36 +1762,6 @@ public class LivePlayActivity extends BaseActivity {
         return duration > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) duration;
     }
 
-    private void showSwitchChannelSnapshot() {
-        if (switchChannelSnapshotImage != null && mVideoView != null) {
-            Bitmap bitmap = null;
-            try {
-                bitmap = mVideoView.doScreenShot();
-            } catch (Throwable ignored) {
-            }
-            if (bitmap != null) {
-                switchChannelSnapshotImage.setImageBitmap(bitmap);
-                switchChannelSnapshotImage.setVisibility(View.VISIBLE);
-            } else {
-                switchChannelSnapshotImage.setImageBitmap(null);
-                switchChannelSnapshotImage.setVisibility(View.GONE);
-            }
-        }
-        if (switchChannelSnapshotOverlay != null) {
-            switchChannelSnapshotOverlay.setVisibility(View.VISIBLE);
-        }
-    }
-
-    private void hideSwitchChannelSnapshot() {
-        if (switchChannelSnapshotOverlay != null) {
-            switchChannelSnapshotOverlay.setVisibility(View.GONE);
-        }
-        if (switchChannelSnapshotImage != null) {
-            switchChannelSnapshotImage.setImageBitmap(null);
-            switchChannelSnapshotImage.setVisibility(View.GONE);
-        }
-    }
-
     private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {
         if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)
                 || (changeSource && currentLiveChannelItem.getSourceNum() == 1)) {
@@ -1808,7 +1772,6 @@ public class LivePlayActivity extends BaseActivity {
         if (groupChannels == null || groupChannels.isEmpty() || liveChannelIndex < 0 || liveChannelIndex >= groupChannels.size()) {
             return false;
         }
-        boolean showPreviousFrame = currentLiveChannelItem != null && mVideoView != null && mVideoView.isPlaying();
         int previousLivePlayerType = livePlayerManager.getLivePlayerType();
         allowLiveSwitchPlayer = true;
         if (!changeSource) {
@@ -1836,11 +1799,6 @@ public class LivePlayActivity extends BaseActivity {
             Map<String, String> headers = liveChannelHeader();
             if(headers!=null)LOG.i("echo-"+headers.toString());
             String liveUrl = currentLiveChannelItem.getUrl();
-            if (showPreviousFrame) {
-                showSwitchChannelSnapshot();
-            } else {
-                hideSwitchChannelSnapshot();
-            }
             boolean reusePlayer = canReusePlayer(previousLivePlayerType);
             if (reusePlayer) {
                 mVideoView.setUrl(liveUrl, headers);
@@ -2301,7 +2259,6 @@ public class LivePlayActivity extends BaseActivity {
                     case VideoView.STATE_BUFFERED:
                     case VideoView.STATE_PLAYING:
                         // 播放状态：当播放器缓冲完成或正在正常播放时，表明当前源是可用的，
-                        hideSwitchChannelSnapshot();
                         if (resolutionInfoPending) {
                             resolutionInfoRetryCount = 0;
                             mHandler.removeCallbacks(mUpdateResolutionInfoRun);
@@ -2314,7 +2271,6 @@ public class LivePlayActivity extends BaseActivity {
                     case VideoView.STATE_PLAYBACK_COMPLETED:
                         // 错误或播放结束状态：播放器遇到错误或播放完毕时，
                         // 启动自动换源任务，等待3秒后尝试切换至备选源
-                        hideSwitchChannelSnapshot();
                         mHandler.postDelayed(mConnectTimeoutChangeSourceRun, 3500);
                         break;
                     case VideoView.STATE_PREPARING:
@@ -2799,7 +2755,6 @@ public class LivePlayActivity extends BaseActivity {
         channelGroupPasswordConfirmed.clear();
         mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
         mHandler.removeCallbacks(mLoadEpgRun);
-        hideSwitchChannelSnapshot();
         if (tvLeftChannelListLayout != null) tvLeftChannelListLayout.setVisibility(View.INVISIBLE);
         if (tvRightSettingLayout != null) tvRightSettingLayout.setVisibility(View.INVISIBLE);
         if (liveChannelGroupAdapter != null) {
@@ -3628,7 +3583,6 @@ public class LivePlayActivity extends BaseActivity {
         ApiConfig.get().getChannelGroupList().clear();
         mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
         mHandler.removeCallbacks(mLoadEpgRun);
-        hideSwitchChannelSnapshot();
         if (releasePlayer && mVideoView != null) mVideoView.release();
         showSuccess();
         if (liveChannelGroupAdapter != null) {
