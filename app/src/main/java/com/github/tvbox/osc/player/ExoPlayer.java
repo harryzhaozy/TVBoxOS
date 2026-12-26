@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.player;
 
 import android.content.Context;
+import android.graphics.Point;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -9,6 +10,7 @@ import android.util.Pair;
 import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
 import com.orhanobut.hawk.Hawk;
+import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
@@ -949,8 +951,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                             .setEventHandler(eventHandler)
                             .setEventListener(eventListener)
                             .setMaxDroppedFramesToNotify(
-                                    DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
-                            .setExpandCodecMaxSizeForSingleFormat(true);
+                                    DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
                     out.set(i, new ExpandableMediaCodecVideoRenderer(builder));
                     break;
                 }
@@ -973,8 +974,55 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     /** Uses MyTV's single-format codec size expansion to improve cross-channel decoder reuse. */
     private static final class ExpandableMediaCodecVideoRenderer extends MediaCodecVideoRenderer {
+        private static final int EXPAND_CODEC_MAX_SIZE_MIN_LONG_EDGE_PX = 1280;
+        private static final int[] STANDARD_LONG_EDGE_VIDEO_PX =
+                new int[] {1920, 1600, 1440, 1280, 960, 854, 640, 540, 480};
+
         ExpandableMediaCodecVideoRenderer(MediaCodecVideoRenderer.Builder builder) {
             super(builder);
+        }
+
+        @Override
+        protected CodecMaxValues getCodecMaxValues(MediaCodecInfo codecInfo, Format format,
+                                                   Format[] streamFormats) {
+            CodecMaxValues values = super.getCodecMaxValues(codecInfo, format, streamFormats);
+            if (streamFormats.length != 1 || !codecInfo.adaptive
+                    || Math.max(format.width, format.height) < EXPAND_CODEC_MAX_SIZE_MIN_LONG_EDGE_PX) {
+                return values;
+            }
+
+            Point expandedSize = findExpandedCodecSize(codecInfo, format);
+            if (expandedSize == null) return values;
+
+            int maxWidth = Math.max(values.width, expandedSize.x);
+            int maxHeight = Math.max(values.height, expandedSize.y);
+            int maxInputSize = Math.max(values.inputSize,
+                    MediaCodecVideoRenderer.getCodecMaxInputSize(codecInfo,
+                            format.buildUpon().setWidth(maxWidth).setHeight(maxHeight).build()));
+            return new CodecMaxValues(maxWidth, maxHeight, maxInputSize);
+        }
+
+        @Nullable
+        private static Point findExpandedCodecSize(MediaCodecInfo codecInfo, Format format) {
+            boolean verticalVideo = format.height > format.width;
+            int formatLongEdge = verticalVideo ? format.height : format.width;
+            int formatShortEdge = verticalVideo ? format.width : format.height;
+            float aspectRatio = (float) formatShortEdge / formatLongEdge;
+
+            for (int longEdge : STANDARD_LONG_EDGE_VIDEO_PX) {
+                int shortEdge = (int) (longEdge * aspectRatio);
+                if (longEdge <= formatLongEdge || shortEdge <= formatShortEdge) return null;
+
+                Point alignedSize = codecInfo.alignVideoSize(
+                        verticalVideo ? shortEdge : longEdge,
+                        verticalVideo ? longEdge : shortEdge);
+                if (alignedSize != null
+                        && codecInfo.isVideoSizeAndRateSupported(
+                                alignedSize.x, alignedSize.y, format.frameRate)) {
+                    return alignedSize;
+                }
+            }
+            return null;
         }
     }
 
