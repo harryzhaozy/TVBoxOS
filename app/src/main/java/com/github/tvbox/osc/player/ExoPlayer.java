@@ -202,7 +202,14 @@ public class ExoPlayer extends ExoMediaPlayer {
                     androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
                 videoInputFormat = format;
                 videoDecoderMimeType = format == null ? null : format.sampleMimeType;
+                String decoderName = videoDecoderName;
+                if (decoderName != null && videoDecoderMimeType != null) {
+                    classifyVideoDecoder(decoderName, videoDecoderMimeType);
+                }
                 LOG.i("echo-exo-video-input-format mime=" + videoDecoderMimeType
+                        + ", decoder=" + (decoderName == null ? "unknown" : decoderName)
+                        + ", hardware=" + (videoDecoderHardwareAccelerated == null
+                                ? "unknown" : videoDecoderHardwareAccelerated.toString())
                         + ", standby=" + standbyPlayer);
             }
 
@@ -217,31 +224,11 @@ public class ExoPlayer extends ExoMediaPlayer {
                 }
                 if (activeVideoFormat != null && activeVideoFormat.sampleMimeType != null) {
                     videoDecoderMimeType = activeVideoFormat.sampleMimeType;
-                    try {
-                        List<MediaCodecInfo> activeDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                                activeVideoFormat.sampleMimeType, false, false);
-                        for (MediaCodecInfo decoder : activeDecoders) {
-                            if (decoderName.equalsIgnoreCase(decoder.name)) {
-                                // Media3 approximates hardware acceleration below API 29 using
-                                // the inverse of softwareOnly. Keep that API 19-28 behavior here.
-                                videoDecoderHardwareAccelerated = android.os.Build.VERSION.SDK_INT < 29
-                                        ? !decoder.softwareOnly
-                                        : decoder.hardwareAccelerated && !decoder.softwareOnly;
-                                LOG.i("echo-exo-video-decoder-classified name=" + decoderName
-                                        + ", hardwareAccelerated=" + decoder.hardwareAccelerated
-                                        + ", softwareOnly=" + decoder.softwareOnly
-                                        + ", vendor=" + decoder.vendor
-                                        + ", api=" + android.os.Build.VERSION.SDK_INT);
-                                break;
-                            }
-                        }
-                    } catch (MediaCodecUtil.DecoderQueryException queryError) {
-                        LOG.i("echo-exo-video-decoder-classification-failed:"
-                                + queryError.getClass().getSimpleName());
-                    }
+                    classifyVideoDecoder(decoderName, activeVideoFormat.sampleMimeType);
                 } else {
                     LOG.i("echo-exo-video-decoder-format-missing name=" + decoderName
-                            + ", standby=" + standbyPlayer);
+                            + ", standby=" + standbyPlayer
+                            + ", awaiting-input-format=true");
                 }
                 LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
                         + ", mime=" + (videoDecoderMimeType == null ? "unknown" : videoDecoderMimeType)
@@ -386,6 +373,53 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     public String getVideoDecoderName() {
         return videoDecoderName;
+    }
+
+    private void classifyVideoDecoder(String decoderName, String mimeType) {
+        if (decoderName == null || mimeType == null) return;
+        videoDecoderHardwareAccelerated = null;
+        String lowerName = decoderName.toLowerCase(java.util.Locale.US);
+        // Codec names are authoritative for the platform software decoders on legacy Android.
+        if (lowerName.startsWith("omx.google.")
+                || lowerName.startsWith("c2.google.")
+                || lowerName.startsWith("c2.android.")
+                || lowerName.startsWith("omx.ffmpeg.")
+                || lowerName.startsWith("c2.ffmpeg.")) {
+            videoDecoderHardwareAccelerated = false;
+            LOG.i("echo-exo-video-decoder-classified name=" + decoderName
+                    + ", classification=software-by-name, mime=" + mimeType
+                    + ", api=" + android.os.Build.VERSION.SDK_INT);
+            return;
+        }
+        try {
+            List<MediaCodecInfo> decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, false, false);
+            for (MediaCodecInfo decoder : decoders) {
+                if (decoderName.equalsIgnoreCase(decoder.name)) {
+                    // Media3 derives softwareOnly on API 19-28 from codec naming/vendor
+                    // heuristics; hardwareAccelerated is only authoritative from API 29.
+                    boolean softwareOnly = decoder.softwareOnly;
+                    if (android.os.Build.VERSION.SDK_INT < 29) {
+                        videoDecoderHardwareAccelerated = !softwareOnly;
+                    } else {
+                        videoDecoderHardwareAccelerated = decoder.hardwareAccelerated && !softwareOnly;
+                    }
+                    LOG.i("echo-exo-video-decoder-classified name=" + decoderName
+                            + ", hardwareAccelerated=" + decoder.hardwareAccelerated
+                            + ", softwareOnly=" + softwareOnly
+                            + ", vendor=" + decoder.vendor
+                            + ", classification=" + (Boolean.TRUE.equals(videoDecoderHardwareAccelerated)
+                                    ? "hardware" : "software")
+                            + ", mime=" + mimeType
+                            + ", api=" + android.os.Build.VERSION.SDK_INT);
+                    return;
+                }
+            }
+            LOG.i("echo-exo-video-decoder-classification-unmatched name=" + decoderName
+                    + ", mime=" + mimeType + ", api=" + android.os.Build.VERSION.SDK_INT);
+        } catch (MediaCodecUtil.DecoderQueryException queryError) {
+            LOG.i("echo-exo-video-decoder-classification-failed:"
+                    + queryError.getClass().getSimpleName());
+        }
     }
 
     public String getVideoDecoderMimeType() {
