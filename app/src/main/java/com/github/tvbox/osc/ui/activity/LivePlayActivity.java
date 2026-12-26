@@ -1828,13 +1828,12 @@ public class LivePlayActivity extends BaseActivity {
 
     private boolean canReusePlayer(int previousLivePlayerType) {
         int currentLivePlayerType = livePlayerManager.getLivePlayerType();
-        // Recreate ExoPlayer for each live channel switch. Keeping the same
-        // ExoPlayer instance can retain renderer/codec state across IPTV services;
-        // a fresh instance gives MediaCodec and its output surface a clean lifecycle.
+        // Keep the ExoPlayer instance for same-engine IPTV channel switches.
+        // ExoMediaPlayer.reset() replaces the MediaSource without stopping/clearing
+        // the live player, matching MyTV and allowing compatible MediaCodec reuse.
         return mVideoView != null
                 && mVideoView.getCurrentPlayState() != VideoView.STATE_IDLE
-                && previousLivePlayerType == currentLivePlayerType
-                && currentLivePlayerType != 2;
+                && previousLivePlayerType == currentLivePlayerType;
     }
 
     private void loadEpgAfterChannelStarted() {
