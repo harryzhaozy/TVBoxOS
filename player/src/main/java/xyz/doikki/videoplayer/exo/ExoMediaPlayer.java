@@ -162,7 +162,12 @@ mInternalPlayer = new ExoPlayer.Builder(mAppContext)
             mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
         }
         mIsPreparing = true;
-        mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        if (mIsLiveStream) {
+            // Use the source's default live position, like MyTV's setMediaSource(source).
+            mInternalPlayer.setMediaSource(mMediaSource);
+        } else {
+            mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        }
         markStartPositionApplied();
         mInternalPlayer.prepare();
     }
@@ -344,7 +349,12 @@ mInternalPlayer = new ExoPlayer.Builder(mAppContext)
         Log.i("Tvbox-runtime", "echo-Exo retry as HLS: " + currentPlayPath);
         mMediaSource = mMediaSourceHelper.getHlsMediaSource(currentPlayPath, copyHeaders(currentHeaders));
         mIsPreparing = true;
-        mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        if (mIsLiveStream) {
+            // Use the source's default live position, like MyTV's setMediaSource(source).
+            mInternalPlayer.setMediaSource(mMediaSource);
+        } else {
+            mInternalPlayer.setMediaSource(mMediaSource, getStartPosition());
+        }
         markStartPositionApplied();
         mInternalPlayer.prepare();
         mInternalPlayer.setPlayWhenReady(true);
