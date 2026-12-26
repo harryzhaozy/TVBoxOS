@@ -52,6 +52,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
     private final boolean standbyPlayer;
+    private final String activeVideoDecoderName;
     private volatile String videoDecoderName;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
@@ -147,8 +148,14 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
+        this(context, isLivePlayback, isStandbyPlayer, null);
+    }
+
+    public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer,
+                     String activeVideoDecoderName) {
         super(context);
         standbyPlayer = isStandbyPlayer;
+        this.activeVideoDecoderName = activeVideoDecoderName;
         // A normal VOD player must not run live-output stall monitoring.
         // Standby players become active live players only after promotion.
         activeLivePlayback = isLivePlayback && !isStandbyPlayer;
@@ -168,7 +175,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         }
         setLoadControl(loadControlBuilder.build());
-        setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
+        setRenderersFactory(buildRenderersFactory(context, isLivePlayback, activeVideoDecoderName));
         memory = AudioTrackMemory.getInstance(context);
     }
 
@@ -457,7 +464,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         return names.length() == 0 ? "none" : names.toString();
     }
 
-    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
+    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback,
+                                                   final String activeDecoderName) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
@@ -486,7 +494,49 @@ public class ExoPlayer extends ExoMediaPlayer {
                         requiredDecoder = "OMX.google.mp2.decoder";
                     }
                     if (requiredDecoder == null) {
-                        return MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                        List<MediaCodecInfo> available =
+                                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
+                        if (!MimeTypes.VIDEO_H264.equalsIgnoreCase(mimeType)) {
+                            return available;
+                        }
+
+                        if (activeDecoderName == null || activeDecoderName.trim().isEmpty()) {
+                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
+                                    + ", active=unknown, strategy=default");
+                            return available;
+                        }
+
+                        boolean activeHardwareDecoder = false;
+                        for (MediaCodecInfo decoder : available) {
+                            if (activeDecoderName.equalsIgnoreCase(decoder.name)) {
+                                activeHardwareDecoder = decoder.hardwareAccelerated && !decoder.softwareOnly;
+                                break;
+                            }
+                        }
+                        if (!activeHardwareDecoder) {
+                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
+                                    + ", active=" + activeDecoderName
+                                    + ", activeHardware=false, strategy=default");
+                            return available;
+                        }
+
+                        List<MediaCodecInfo> softwareDecoders = new ArrayList<>();
+                        for (MediaCodecInfo decoder : available) {
+                            if (decoder.softwareOnly) softwareDecoders.add(decoder);
+                        }
+                        if (!softwareDecoders.isEmpty()) {
+                            LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
+                                    + ", active=" + activeDecoderName
+                                    + ", activeHardware=true, available=" + getDecoderNames(available)
+                                    + ", selected=" + getDecoderNames(softwareDecoders)
+                                    + ", strategy=software-only");
+                            return softwareDecoders;
+                        }
+                        LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
+                                + ", active=" + activeDecoderName
+                                + ", activeHardware=true, available=" + getDecoderNames(available)
+                                + ", strategy=default-no-software-codec");
+                        return available;
                     }
 
                     List<MediaCodecInfo> available =
