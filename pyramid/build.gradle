@@ -99,9 +99,6 @@ android.libraryVariants.all { variant ->
         })
     }
 
-    tasks.matching { it.name == "bundle${capitalizedVariant}Aar" }.configureEach {
-        dependsOn(packageAssetsTask)
-    }
 }
 
 dependencies {
