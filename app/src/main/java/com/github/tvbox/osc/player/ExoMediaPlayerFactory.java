@@ -8,6 +8,7 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     private final boolean mIsLivePlayback;
     private final boolean mIsStandbyPlayer;
     private final String mActiveVideoDecoderName;
+    private final String mActiveVideoMimeType;
     private final boolean mAvoidHardwareAvcForStandby;
 
     public ExoMediaPlayerFactory() {
@@ -19,14 +20,16 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     }
 
     private ExoMediaPlayerFactory(boolean isLivePlayback, boolean isStandbyPlayer) {
-        this(isLivePlayback, isStandbyPlayer, null, false);
+        this(isLivePlayback, isStandbyPlayer, null, null, false);
     }
 
     private ExoMediaPlayerFactory(boolean isLivePlayback, boolean isStandbyPlayer,
-                                  String activeVideoDecoderName, boolean avoidHardwareAvcForStandby) {
+                                  String activeVideoDecoderName, String activeVideoMimeType,
+                                  boolean avoidHardwareAvcForStandby) {
         mIsLivePlayback = isLivePlayback;
         mIsStandbyPlayer = isStandbyPlayer;
         mActiveVideoDecoderName = activeVideoDecoderName;
+        mActiveVideoMimeType = activeVideoMimeType;
         mAvoidHardwareAvcForStandby = avoidHardwareAvcForStandby;
     }
 
@@ -43,18 +46,24 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     }
 
     public static ExoMediaPlayerFactory createLiveStandby(String activeVideoDecoderName) {
-        return createLiveStandby(activeVideoDecoderName, false);
+        return createLiveStandby(activeVideoDecoderName, null, false);
     }
 
     public static ExoMediaPlayerFactory createLiveStandby(String activeVideoDecoderName,
                                                            boolean avoidHardwareAvcForStandby) {
+        return createLiveStandby(activeVideoDecoderName, null, avoidHardwareAvcForStandby);
+    }
+
+    public static ExoMediaPlayerFactory createLiveStandby(String activeVideoDecoderName,
+                                                           String activeVideoMimeType,
+                                                           boolean avoidHardwareAvcForStandby) {
         return new ExoMediaPlayerFactory(true, true, activeVideoDecoderName,
-                avoidHardwareAvcForStandby);
+                activeVideoMimeType, avoidHardwareAvcForStandby);
     }
 
     @Override
     public ExoPlayer createPlayer(Context context) {
         return new ExoPlayer(context, mIsLivePlayback, mIsStandbyPlayer, mActiveVideoDecoderName,
-                mAvoidHardwareAvcForStandby);
+                mActiveVideoMimeType, mAvoidHardwareAvcForStandby);
     }
 }
