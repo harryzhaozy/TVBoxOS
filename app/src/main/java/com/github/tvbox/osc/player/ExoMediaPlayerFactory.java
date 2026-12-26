@@ -8,6 +8,7 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     private final boolean mIsLivePlayback;
     private final boolean mIsStandbyPlayer;
     private final String mActiveVideoDecoderName;
+    private final boolean mAvoidHardwareAvcForStandby;
 
     public ExoMediaPlayerFactory() {
         this(false, false);
@@ -18,14 +19,15 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     }
 
     private ExoMediaPlayerFactory(boolean isLivePlayback, boolean isStandbyPlayer) {
-        this(isLivePlayback, isStandbyPlayer, null);
+        this(isLivePlayback, isStandbyPlayer, null, false);
     }
 
     private ExoMediaPlayerFactory(boolean isLivePlayback, boolean isStandbyPlayer,
-                                  String activeVideoDecoderName) {
+                                  String activeVideoDecoderName, boolean avoidHardwareAvcForStandby) {
         mIsLivePlayback = isLivePlayback;
         mIsStandbyPlayer = isStandbyPlayer;
         mActiveVideoDecoderName = activeVideoDecoderName;
+        mAvoidHardwareAvcForStandby = avoidHardwareAvcForStandby;
     }
 
     public static ExoMediaPlayerFactory create() {
@@ -41,11 +43,18 @@ public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
     }
 
     public static ExoMediaPlayerFactory createLiveStandby(String activeVideoDecoderName) {
-        return new ExoMediaPlayerFactory(true, true, activeVideoDecoderName);
+        return createLiveStandby(activeVideoDecoderName, false);
+    }
+
+    public static ExoMediaPlayerFactory createLiveStandby(String activeVideoDecoderName,
+                                                           boolean avoidHardwareAvcForStandby) {
+        return new ExoMediaPlayerFactory(true, true, activeVideoDecoderName,
+                avoidHardwareAvcForStandby);
     }
 
     @Override
     public ExoPlayer createPlayer(Context context) {
-        return new ExoPlayer(context, mIsLivePlayback, mIsStandbyPlayer, mActiveVideoDecoderName);
+        return new ExoPlayer(context, mIsLivePlayback, mIsStandbyPlayer, mActiveVideoDecoderName,
+                mAvoidHardwareAvcForStandby);
     }
 }
