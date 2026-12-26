@@ -1981,14 +1981,9 @@ public class LivePlayActivity extends BaseActivity {
     private void ensureStandbyVideoView() {
         if (standbyVideoView == null) {
             standbyVideoView = new VideoView<>(this);
-            ((VideoView) standbyVideoView).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
-            standbyVideoView.setRenderViewFactory(TextureRenderViewFactory.create());
-            standbyVideoView.setEnableAudioFocus(false);
-            standbyVideoView.setProgressManager(null);
-            standbyVideoView.setPlayerBackgroundColor(Color.TRANSPARENT);
-            standbyVideoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
             attachStandbyStateListener(standbyVideoView);
         }
+        configureStandbyLiveVideoView(standbyVideoView);
 
         ViewGroup parent = (ViewGroup) standbyVideoView.getParent();
         if (parent != null) {
@@ -2003,6 +1998,39 @@ public class LivePlayActivity extends BaseActivity {
         liveRoot.addView(standbyVideoView, insertAt, params);
         standbyVideoView.setAlpha(0f);
         standbyVideoView.setVisibility(View.INVISIBLE);
+    }
+
+    /**
+     * Configure options that belong to the active live-player role. Updating a
+     * factory does not recreate the current engine, so a promoted standby
+     * player continues rendering its already-visible first frame.
+     */
+    private void configureActiveLiveVideoView(
+            VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
+        if (videoView == null) return;
+        videoView.setPlayerFactory(ExoMediaPlayerFactory.create(true));
+        videoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
+        videoView.setEnableAudioFocus(true);
+        videoView.setProgressManager(null);
+        videoView.setPlayerBackgroundColor(Color.BLACK);
+        videoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
+    }
+
+    /**
+     * Configure options that belong to the standby role. This is called both
+     * when the spare view is first created and whenever the two views exchange
+     * roles, so a former active view cannot retain the normal live factory.
+     */
+    private void configureStandbyLiveVideoView(
+            VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
+        if (videoView == null) return;
+        videoView.setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
+        videoView.setRenderViewFactory(TextureRenderViewFactory.create());
+        videoView.setEnableAudioFocus(false);
+        videoView.setProgressManager(null);
+        videoView.setPlayerBackgroundColor(Color.TRANSPARENT);
+        videoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
+        videoView.setMute(true);
     }
 
     /**
@@ -2098,7 +2126,14 @@ public class LivePlayActivity extends BaseActivity {
             ((ExoPlayer) promotedPlayer).activateLivePlayback();
         }
 
+        // Factories and view-level options belong to the active/standby role,
+        // not to the VideoView instance. The promoted player keeps its current
+        // TextureView and decoder; these factories apply only if a later start
+        // creates a new engine/render view.
+        configureActiveLiveVideoView(newVideoView);
+
         oldVideoView.release();
+        configureStandbyLiveVideoView(oldVideoView);
         oldVideoView.setAlpha(0f);
         oldVideoView.setVisibility(View.INVISIBLE);
         standbyVideoView = oldVideoView;
