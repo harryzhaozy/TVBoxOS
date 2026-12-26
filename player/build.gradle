@@ -46,13 +46,13 @@ dependencies {
     api "androidx.media3:media3-exoplayer:${media3Version}"
     // Jellyfin FFmpeg extension built against Media3 1.11.1.
     api "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
-    api "androidx.media3:media3-database:1.4.1"
-    api "androidx.media3:media3-datasource:1.4.1"
-    api "androidx.media3:media3-ui:1.4.1"
-    api "androidx.media3:media3-exoplayer-dash:1.4.1"
-    api "androidx.media3:media3-exoplayer-hls:1.4.1"
-    api "androidx.media3:media3-exoplayer-rtsp:1.4.1"
-    api "androidx.media3:media3-datasource-rtmp:1.4.1"
+    api "androidx.media3:media3-database:${media3Version}"
+    api "androidx.media3:media3-datasource:${media3Version}"
+    api "androidx.media3:media3-ui:${media3Version}"
+    api "androidx.media3:media3-exoplayer-dash:${media3Version}"
+    api "androidx.media3:media3-exoplayer-hls:${media3Version}"
+    api "androidx.media3:media3-exoplayer-rtsp:${media3Version}"
+    api "androidx.media3:media3-datasource-rtmp:${media3Version}"
     api('xyz.doikki.android.dkplayer:dkplayer-ui:3.3.5') {
         exclude group: 'com.google.android.exoplayer'
     }
