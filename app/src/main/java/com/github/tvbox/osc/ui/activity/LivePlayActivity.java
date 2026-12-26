@@ -2151,7 +2151,7 @@ public class LivePlayActivity extends BaseActivity {
 
         // Factories and view-level options belong to the active/standby role,
         // not to the VideoView instance. The promoted player keeps its current
-        // TextureView and decoder; these factories apply only if a later start
+        // SurfaceView and decoder; these factories apply only if a later start
         // creates a new engine/render view.
         configureActiveLiveVideoView(newVideoView);
 
