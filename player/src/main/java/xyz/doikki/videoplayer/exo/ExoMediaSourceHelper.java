@@ -49,7 +49,7 @@ public final class ExoMediaSourceHelper {
         return sInstance;
     }
 
-    public void setOkClient(OkHttpClient client) {
+    public synchronized void setOkClient(OkHttpClient client) {
         mClient = client;
     }
 
@@ -205,10 +205,17 @@ public final class ExoMediaSourceHelper {
      * @return A new HttpDataSource factory.
      */
     private OkHttpDataSource.Factory getHttpDataSourceFactory(Map<String, String> headers) {
-        OkHttpClient client = mClient != null ? mClient : new OkHttpClient.Builder().build();
+        OkHttpClient client = getOkClient();
         OkHttpDataSource.Factory factory = new OkHttpDataSource.Factory(client);
         applyHeaders(factory, headers);
         return factory;
+    }
+
+    private synchronized OkHttpClient getOkClient() {
+        if (mClient == null) {
+            mClient = new OkHttpClient.Builder().build();
+        }
+        return mClient;
     }
 
     private void applyHeaders(OkHttpDataSource.Factory factory, Map<String, String> headers) {
