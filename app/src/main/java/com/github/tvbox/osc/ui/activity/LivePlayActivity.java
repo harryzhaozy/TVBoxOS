@@ -1800,6 +1800,9 @@ public class LivePlayActivity extends BaseActivity {
             if(headers!=null)LOG.i("echo-"+headers.toString());
             String liveUrl = currentLiveChannelItem.getUrl();
             boolean reusePlayer = canReusePlayer(previousLivePlayerType);
+            LOG.i("echo-live-switch reusePlayer=" + reusePlayer
+                    + ", previousPlayerType=" + previousLivePlayerType
+                    + ", currentPlayerType=" + livePlayerManager.getLivePlayerType());
             if (reusePlayer) {
                 mVideoView.setUrl(liveUrl, headers);
                 mVideoView.replay(true);
