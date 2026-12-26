@@ -38,6 +38,24 @@ allprojects {
     }
 }
 
+// Chaquopy 15.0.1's AGP 8.9 compatibility alias must run after the
+// library's merge task but before the consuming app merges that library's assets.
+gradle.projectsEvaluated {
+    def appProject = project(":app")
+    def pyramidProject = project(":pyramid")
+    appProject.tasks.matching {
+        it.name.startsWith("merge") && it.name.endsWith("Assets")
+    }.configureEach { appMergeTask ->
+        String variantName = appMergeTask.name.substring(
+                "merge".length(), appMergeTask.name.length() - "Assets".length())
+        def pythonAssetsTask = pyramidProject.tasks.findByName(
+                "package${variantName}Assets")
+        if (pythonAssetsTask != null) {
+            appMergeTask.dependsOn(pythonAssetsTask)
+        }
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
