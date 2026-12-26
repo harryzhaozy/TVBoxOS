@@ -149,7 +149,9 @@ public class ExoPlayer extends ExoMediaPlayer {
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
         super(context);
         standbyPlayer = isStandbyPlayer;
-        activeLivePlayback = !isStandbyPlayer;
+        // A normal VOD player must not run live-output stall monitoring.
+        // Standby players become active live players only after promotion.
+        activeLivePlayback = isLivePlayback && !isStandbyPlayer;
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
         if (isStandbyPlayer) {
             // The standby player only needs enough data to reach its first rendered frame.
