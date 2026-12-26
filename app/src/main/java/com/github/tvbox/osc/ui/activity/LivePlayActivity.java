@@ -3400,6 +3400,12 @@ public class LivePlayActivity extends BaseActivity {
         }
 
         livePlayerManager.init(mVideoView);
+        // PLAYER_IS_LIVE is set after initial Activity setup, so explicitly
+        // give the initial Exo live player its live-specific factory here.
+        // Keep the user's IJK selection untouched.
+        if (livePlayerManager.getLivePlayerType() == 2) {
+            configureActiveLiveVideoView(mVideoView);
+        }
         showTime();
         showNetSpeed();
         tvLeftChannelListLayout.setVisibility(View.INVISIBLE);
