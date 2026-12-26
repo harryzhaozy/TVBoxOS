@@ -2008,7 +2008,7 @@ public class LivePlayActivity extends BaseActivity {
     private void configureActiveLiveVideoView(
             VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
         if (videoView == null) return;
-        videoView.setPlayerFactory(ExoMediaPlayerFactory.create(true));
+        ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.create(true));
         videoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
         videoView.setEnableAudioFocus(true);
         videoView.setProgressManager(null);
@@ -2024,7 +2024,7 @@ public class LivePlayActivity extends BaseActivity {
     private void configureStandbyLiveVideoView(
             VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
         if (videoView == null) return;
-        videoView.setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
+        ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.createLiveStandby());
         videoView.setRenderViewFactory(TextureRenderViewFactory.create());
         videoView.setEnableAudioFocus(false);
         videoView.setProgressManager(null);
