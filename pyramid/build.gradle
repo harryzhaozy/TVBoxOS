@@ -90,11 +90,13 @@ android.libraryVariants.all { variant ->
     def packageTaskName = "package${capitalizedVariant}Assets"
     def packageAssetsTask = tasks.register(packageTaskName, ChaquopyPackageAssetsCompatTask)
 
-    tasks.matching { it.name == mergeTaskName }.configureEach { mergeTask ->
-        packageAssetsTask.configure {
-            dependsOn(mergeTask)
-            outputDir.set(mergeTask.outputDir)
-        }
+    // Resolve the merge task lazily, after AGP has registered it. Avoid configuring
+    // another TaskProvider from inside a task-collection callback.
+    packageAssetsTask.configure {
+        dependsOn(mergeTaskName)
+        outputDir.set(project.providers.provider {
+            project.tasks.named(mergeTaskName).get().outputDir.get()
+        })
     }
 
     tasks.matching { it.name == "bundle${capitalizedVariant}Aar" }.configureEach {
