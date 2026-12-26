@@ -53,7 +53,9 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static AudioTrackMemory memory;
     private final boolean standbyPlayer;
     private final String activeVideoDecoderName;
+    private final boolean avoidHardwareAvcForStandby;
     private volatile String videoDecoderName;
+    private volatile Boolean videoDecoderHardwareAccelerated;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
     private volatile long internalSubtitleDelayUs;
@@ -148,14 +150,15 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer) {
-        this(context, isLivePlayback, isStandbyPlayer, null);
+        this(context, isLivePlayback, isStandbyPlayer, null, false);
     }
 
     public ExoPlayer(Context context, boolean isLivePlayback, boolean isStandbyPlayer,
-                     String activeVideoDecoderName) {
+                     String activeVideoDecoderName, boolean avoidHardwareAvcForStandby) {
         super(context);
         standbyPlayer = isStandbyPlayer;
         this.activeVideoDecoderName = activeVideoDecoderName;
+        this.avoidHardwareAvcForStandby = avoidHardwareAvcForStandby;
         // A normal VOD player must not run live-output stall monitoring.
         // Standby players become active live players only after promotion.
         activeLivePlayback = isLivePlayback && !isStandbyPlayer;
@@ -182,6 +185,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void initPlayer() {
         videoDecoderName = null;
+        videoDecoderHardwareAccelerated = null;
         super.initPlayer();
         bufferingHandler = new Handler(mInternalPlayer.getApplicationLooper());
         mInternalPlayer.addAnalyticsListener(new AnalyticsListener() {
@@ -189,7 +193,26 @@ public class ExoPlayer extends ExoMediaPlayer {
             public void onVideoDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
                                                   long initializedTimestampMs, long initializationDurationMs) {
                 videoDecoderName = decoderName;
+                videoDecoderHardwareAccelerated = null;
+                Format activeVideoFormat = mInternalPlayer == null ? null : mInternalPlayer.getVideoFormat();
+                if (activeVideoFormat != null && activeVideoFormat.sampleMimeType != null) {
+                    try {
+                        List<MediaCodecInfo> activeDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                                activeVideoFormat.sampleMimeType, false, false);
+                        for (MediaCodecInfo decoder : activeDecoders) {
+                            if (decoderName.equalsIgnoreCase(decoder.name)) {
+                                videoDecoderHardwareAccelerated =
+                                        decoder.hardwareAccelerated && !decoder.softwareOnly;
+                                break;
+                            }
+                        }
+                    } catch (MediaCodecUtil.DecoderQueryException queryError) {
+                        LOG.i("echo-exo-video-decoder-classification-failed:"
+                                + queryError.getClass().getSimpleName());
+                    }
+                }
                 LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
+                        + ", hardware=" + Boolean.TRUE.equals(videoDecoderHardwareAccelerated)
                         + ", standby=" + standbyPlayer
                         + ", initializationMs=" + initializationDurationMs);
                 OnVideoDecoderInitializedListener listener = videoDecoderInitializedListener;
@@ -333,6 +356,14 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     public boolean hasVideoDecoderInitialized() {
         return videoDecoderName != null && !videoDecoderName.trim().isEmpty();
+    }
+
+    public boolean isVideoDecoderTypeKnown() {
+        return videoDecoderHardwareAccelerated != null;
+    }
+
+    public boolean isUsingHardwareVideoDecoder() {
+        return Boolean.TRUE.equals(videoDecoderHardwareAccelerated);
     }
 
     public void setOnVideoDecoderInitializedListener(OnVideoDecoderInitializedListener listener) {
@@ -506,17 +537,12 @@ public class ExoPlayer extends ExoMediaPlayer {
                             return available;
                         }
 
-                        boolean activeHardwareDecoder = false;
-                        for (MediaCodecInfo decoder : available) {
-                            if (activeDecoderName.equalsIgnoreCase(decoder.name)) {
-                                activeHardwareDecoder = decoder.hardwareAccelerated && !decoder.softwareOnly;
-                                break;
-                            }
-                        }
-                        if (!activeHardwareDecoder) {
+                        if (!avoidHardwareAvcForStandby) {
                             LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
                                     + ", active=" + activeDecoderName
-                                    + ", activeHardware=false, strategy=default");
+                                    + ", activeHardware="
+                                    + (activeDecoderName == null ? "unknown" : "false")
+                                    + ", strategy=default");
                             return available;
                         }
 
