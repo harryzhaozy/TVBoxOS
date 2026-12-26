@@ -8,7 +8,6 @@ import android.util.Pair;
 
 import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
-import com.github.tvbox.osc.util.HawkConfig;
 import com.orhanobut.hawk.Hawk;
 import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -57,7 +56,6 @@ public class ExoPlayer extends ExoMediaPlayer {
     private final String activeVideoDecoderName;
     private final String activeVideoMimeType;
     private final boolean avoidHardwareAvcForStandby;
-    private final int liveVideoDecoderMode;
     private volatile String videoDecoderName;
     private volatile String videoDecoderMimeType;
     private volatile Format videoInputFormat;
@@ -167,11 +165,6 @@ public class ExoPlayer extends ExoMediaPlayer {
         this.activeVideoDecoderName = activeVideoDecoderName;
         this.activeVideoMimeType = activeVideoMimeType;
         this.avoidHardwareAvcForStandby = avoidHardwareAvcForStandby;
-        this.liveVideoDecoderMode = isLivePlayback
-                ? Hawk.get(HawkConfig.LIVE_VIDEO_DECODER_MODE, 0) : 0;
-        LOG.i("echo-exo-live-video-decoder-test-mode mode=" + liveVideoDecoderMode
-                + ", label=" + (liveVideoDecoderMode == 1 ? "hardware-only"
-                        : liveVideoDecoderMode == 2 ? "software-only" : "auto"));
         // A normal VOD player must not run live-output stall monitoring.
         // Standby players become active live players only after promotion.
         activeLivePlayback = isLivePlayback && !isStandbyPlayer;
