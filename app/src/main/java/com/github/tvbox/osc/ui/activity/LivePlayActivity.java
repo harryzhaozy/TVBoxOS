@@ -1913,25 +1913,29 @@ public class LivePlayActivity extends BaseActivity {
 
         final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
         String activeVideoDecoderName = null;
+        String activeVideoMimeType = null;
         boolean avoidHardwareAvcForStandby = false;
         boolean activeDecoderTypeKnown = false;
         xyz.doikki.videoplayer.player.AbstractPlayer activePlayer = mVideoView.getMediaPlayer();
         if (activePlayer instanceof ExoPlayer) {
             ExoPlayer activeExoPlayer = (ExoPlayer) activePlayer;
             activeVideoDecoderName = activeExoPlayer.getVideoDecoderName();
+            activeVideoMimeType = activeExoPlayer.getVideoDecoderMimeType();
             activeDecoderTypeKnown = activeExoPlayer.isVideoDecoderTypeKnown();
             avoidHardwareAvcForStandby = activeDecoderTypeKnown
-                    && activeExoPlayer.isUsingHardwareVideoDecoder();
+                    && activeExoPlayer.isUsingHardwareVideoDecoder()
+                    && androidx.media3.common.MimeTypes.VIDEO_H264.equalsIgnoreCase(activeVideoMimeType);
         }
         LOG.i("echo-live-seamless-decoder-policy active="
                 + (activeVideoDecoderName == null ? "unknown" : activeVideoDecoderName)
+                + ", activeMime=" + (activeVideoMimeType == null ? "unknown" : activeVideoMimeType)
                 + ", typeKnown=" + activeDecoderTypeKnown
                 + ", activeHardware=" + avoidHardwareAvcForStandby
                 + ", action=configure-standby-before-start");
         standby.release();
         ((VideoView) standby).setPlayerFactory(
                 ExoMediaPlayerFactory.createLiveStandby(
-                        activeVideoDecoderName, avoidHardwareAvcForStandby));
+                        activeVideoDecoderName, activeVideoMimeType, avoidHardwareAvcForStandby));
         standby.setRenderViewFactory(TextureRenderViewFactory.create());
         standby.setPlayerBackgroundColor(Color.TRANSPARENT);
         standby.setAlpha(0f);
