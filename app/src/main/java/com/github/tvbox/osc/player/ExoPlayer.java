@@ -170,8 +170,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         this.liveVideoDecoderMode = isLivePlayback
                 ? Hawk.get(HawkConfig.LIVE_VIDEO_DECODER_MODE, 0) : 0;
         LOG.i("echo-exo-live-video-decoder-test-mode mode=" + liveVideoDecoderMode
-                + ", label=" + (liveVideoDecoderMode == 1 ? "hardware-first"
-                        : liveVideoDecoderMode == 2 ? "software-first" : "auto"));
+                + ", label=" + (liveVideoDecoderMode == 1 ? "hardware-only"
+                        : liveVideoDecoderMode == 2 ? "software-only" : "auto"));
         // A normal VOD player must not run live-output stall monitoring.
         // Standby players become active live players only after promotion.
         activeLivePlayback = isLivePlayback && !isStandbyPlayer;
@@ -612,35 +612,27 @@ public class ExoPlayer extends ExoMediaPlayer {
                             return available;
                         }
 
-                        // Diagnostic override for AVC only. Audio decoder selection above is untouched.
+                        // Strict AVC decoder mode: never mix hardware and software candidates.
+                        // Audio decoder selection above is deliberately unchanged.
                         if (liveVideoDecoderMode == 1 || liveVideoDecoderMode == 2) {
-                            List<MediaCodecInfo> preferred = new ArrayList<>();
-                            List<MediaCodecInfo> remaining = new ArrayList<>();
+                            List<MediaCodecInfo> selected = new ArrayList<>();
                             for (MediaCodecInfo decoder : available) {
                                 boolean software = decoder.softwareOnly;
                                 if ((liveVideoDecoderMode == 1 && !software)
                                         || (liveVideoDecoderMode == 2 && software)) {
-                                    preferred.add(decoder);
-                                } else {
-                                    remaining.add(decoder);
+                                    selected.add(decoder);
                                 }
-                            }
-                            if (!preferred.isEmpty()) {
-                                preferred.addAll(remaining);
-                                LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
-                                        + ", mode=" + (liveVideoDecoderMode == 1
-                                                ? "hardware-first" : "software-first")
-                                        + ", available=" + getDecoderNames(available)
-                                        + ", selected=" + getDecoderNames(preferred)
-                                        + ", fallback=" + getDecoderNames(remaining));
-                                return preferred;
                             }
                             LOG.i("echo-exo-live-video-decoder-policy mime=" + mimeType
                                     + ", mode=" + (liveVideoDecoderMode == 1
-                                            ? "hardware-first" : "software-first")
-                                    + ", preferred=unavailable, fallback=default"
-                                    + ", available=" + getDecoderNames(available));
-                            return available;
+                                            ? "hardware-only" : "software-only")
+                                    + ", available=" + getDecoderNames(available)
+                                    + ", selected=" + getDecoderNames(selected)
+                                    + ", excluded=" + (selected.isEmpty()
+                                            ? "all" : "opposite-decoder-type"));
+                            // Returning an empty list intentionally fails preparation when the
+                            // requested decoder type is unavailable; do not silently cross-fallback.
+                            return selected;
                         }
 
                         if (activeDecoderName == null || activeDecoderName.trim().isEmpty()
