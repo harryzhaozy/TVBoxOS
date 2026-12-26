@@ -231,6 +231,18 @@ public class ExoPlayer extends ExoMediaPlayer {
             }
 
             @Override
+            public void onAudioInputFormatChanged(AnalyticsListener.EventTime eventTime, Format format,
+                    androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
+                String reuseResult = decoderReuseEvaluation == null
+                        ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
+                int reuseDiscardReasons = decoderReuseEvaluation == null
+                        ? -1 : decoderReuseEvaluation.discardReasons;
+                LOG.i("echo-exo-audio-decoder-reuse result=" + reuseResult
+                        + ", discardReasons=" + reuseDiscardReasons
+                        + ", format=" + format);
+            }
+
+            @Override
             public void onAudioDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
                                                   long initializedTimestampMs, long initializationDurationMs) {
                 LOG.i("echo-exo-audio-decoder-initialized name=" + decoderName
