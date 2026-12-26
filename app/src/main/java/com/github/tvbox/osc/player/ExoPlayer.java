@@ -57,6 +57,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private final boolean avoidHardwareAvcForStandby;
     private volatile String videoDecoderName;
     private volatile String videoDecoderMimeType;
+    private volatile Format videoInputFormat;
     private volatile Boolean videoDecoderHardwareAccelerated;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
@@ -191,25 +192,46 @@ public class ExoPlayer extends ExoMediaPlayer {
     public void initPlayer() {
         videoDecoderName = null;
         videoDecoderMimeType = null;
+        videoInputFormat = null;
         videoDecoderHardwareAccelerated = null;
         super.initPlayer();
         bufferingHandler = new Handler(mInternalPlayer.getApplicationLooper());
         mInternalPlayer.addAnalyticsListener(new AnalyticsListener() {
             @Override
+            public void onVideoInputFormatChanged(AnalyticsListener.EventTime eventTime, Format format,
+                    androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
+                videoInputFormat = format;
+                videoDecoderMimeType = format == null ? null : format.sampleMimeType;
+                LOG.i("echo-exo-video-input-format mime=" + videoDecoderMimeType
+                        + ", standby=" + standbyPlayer);
+            }
+
+            @Override
             public void onVideoDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
                                                   long initializedTimestampMs, long initializationDurationMs) {
                 videoDecoderName = decoderName;
                 videoDecoderHardwareAccelerated = null;
-                Format activeVideoFormat = mInternalPlayer == null ? null : mInternalPlayer.getVideoFormat();
-                videoDecoderMimeType = activeVideoFormat == null ? null : activeVideoFormat.sampleMimeType;
+                Format activeVideoFormat = videoInputFormat;
+                if (activeVideoFormat == null && mInternalPlayer != null) {
+                    activeVideoFormat = mInternalPlayer.getVideoFormat();
+                }
                 if (activeVideoFormat != null && activeVideoFormat.sampleMimeType != null) {
+                    videoDecoderMimeType = activeVideoFormat.sampleMimeType;
                     try {
                         List<MediaCodecInfo> activeDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
                                 activeVideoFormat.sampleMimeType, false, false);
                         for (MediaCodecInfo decoder : activeDecoders) {
                             if (decoderName.equalsIgnoreCase(decoder.name)) {
-                                videoDecoderHardwareAccelerated =
-                                        decoder.hardwareAccelerated && !decoder.softwareOnly;
+                                // Media3 approximates hardware acceleration below API 29 using
+                                // the inverse of softwareOnly. Keep that API 19-28 behavior here.
+                                videoDecoderHardwareAccelerated = android.os.Build.VERSION.SDK_INT < 29
+                                        ? !decoder.softwareOnly
+                                        : decoder.hardwareAccelerated && !decoder.softwareOnly;
+                                LOG.i("echo-exo-video-decoder-classified name=" + decoderName
+                                        + ", hardwareAccelerated=" + decoder.hardwareAccelerated
+                                        + ", softwareOnly=" + decoder.softwareOnly
+                                        + ", vendor=" + decoder.vendor
+                                        + ", api=" + android.os.Build.VERSION.SDK_INT);
                                 break;
                             }
                         }
@@ -217,9 +239,14 @@ public class ExoPlayer extends ExoMediaPlayer {
                         LOG.i("echo-exo-video-decoder-classification-failed:"
                                 + queryError.getClass().getSimpleName());
                     }
+                } else {
+                    LOG.i("echo-exo-video-decoder-format-missing name=" + decoderName
+                            + ", standby=" + standbyPlayer);
                 }
                 LOG.i("echo-exo-video-decoder-initialized name=" + decoderName
-                        + ", hardware=" + Boolean.TRUE.equals(videoDecoderHardwareAccelerated)
+                        + ", mime=" + (videoDecoderMimeType == null ? "unknown" : videoDecoderMimeType)
+                        + ", hardware=" + (videoDecoderHardwareAccelerated == null
+                                ? "unknown" : videoDecoderHardwareAccelerated.toString())
                         + ", standby=" + standbyPlayer
                         + ", initializationMs=" + initializationDurationMs);
                 OnVideoDecoderInitializedListener listener = videoDecoderInitializedListener;
