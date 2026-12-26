@@ -4,10 +4,11 @@ plugins {
 }
 
 android {
-    compileSdk 33
+    namespace 'com.undcover.freedom.pyramid'
+    compileSdk 36
 
     defaultConfig {
-        minSdkVersion 19
+        minSdkVersion 23
         targetSdkVersion 28
         python {
             def pythonExecutable = System.getenv("PYTHON_EXECUTABLE") ?: "D:/Programs/Python/Python38/python.exe"
@@ -68,7 +69,6 @@ android {
             python.srcDirs = ["src/python"]
         }
     }
-    buildToolsVersion '30.0.3'
 }
 
 dependencies {
