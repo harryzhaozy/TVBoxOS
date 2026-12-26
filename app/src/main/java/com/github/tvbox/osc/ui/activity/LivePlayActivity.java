@@ -1913,16 +1913,25 @@ public class LivePlayActivity extends BaseActivity {
 
         final VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> standby = standbyVideoView;
         String activeVideoDecoderName = null;
+        boolean avoidHardwareAvcForStandby = false;
+        boolean activeDecoderTypeKnown = false;
         xyz.doikki.videoplayer.player.AbstractPlayer activePlayer = mVideoView.getMediaPlayer();
         if (activePlayer instanceof ExoPlayer) {
-            activeVideoDecoderName = ((ExoPlayer) activePlayer).getVideoDecoderName();
+            ExoPlayer activeExoPlayer = (ExoPlayer) activePlayer;
+            activeVideoDecoderName = activeExoPlayer.getVideoDecoderName();
+            activeDecoderTypeKnown = activeExoPlayer.isVideoDecoderTypeKnown();
+            avoidHardwareAvcForStandby = activeDecoderTypeKnown
+                    && activeExoPlayer.isUsingHardwareVideoDecoder();
         }
         LOG.i("echo-live-seamless-decoder-policy active="
                 + (activeVideoDecoderName == null ? "unknown" : activeVideoDecoderName)
+                + ", typeKnown=" + activeDecoderTypeKnown
+                + ", activeHardware=" + avoidHardwareAvcForStandby
                 + ", action=configure-standby-before-start");
         standby.release();
         ((VideoView) standby).setPlayerFactory(
-                ExoMediaPlayerFactory.createLiveStandby(activeVideoDecoderName));
+                ExoMediaPlayerFactory.createLiveStandby(
+                        activeVideoDecoderName, avoidHardwareAvcForStandby));
         standby.setRenderViewFactory(TextureRenderViewFactory.create());
         standby.setPlayerBackgroundColor(Color.TRANSPARENT);
         standby.setAlpha(0f);
