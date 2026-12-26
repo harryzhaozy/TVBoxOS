@@ -182,6 +182,8 @@
 -dontwarn javax.xml.stream.**
 -dontwarn net.sf.cglib.**
 -dontwarn nu.xom.**
+-dontwarn com.bea.xml.stream.**
+-dontwarn com.ctc.wstx.stax.**
 -dontwarn org.codehaus.jettison.**
 -dontwarn org.dom4j.**
 -dontwarn org.jdom.**
