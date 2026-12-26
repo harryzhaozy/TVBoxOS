@@ -1137,7 +1137,7 @@ public class ApiConfig {
 
     private final List<LiveSettingGroup> liveSettingGroupList = new ArrayList<>();
     private void initLiveSettings() {
-        ArrayList<String> groupNames = new ArrayList<>(Arrays.asList("线路选择", "画面比例", "播放解码", "超时换源", "偏好设置", "多源切换", "配置切换"));
+        ArrayList<String> groupNames = new ArrayList<>(Arrays.asList("线路选择", "画面比例", "播放解码", "超时换源", "偏好设置", "多源切换", "配置切换", "AVC解码测试"));
         ArrayList<ArrayList<String>> itemsArrayList = new ArrayList<>();
         ArrayList<String> sourceItems = new ArrayList<>();
         ArrayList<String> scaleItems = new ArrayList<>(Arrays.asList("默认", "16:9", "4:3", "填充", "原始", "裁剪"));
@@ -1146,6 +1146,7 @@ public class ApiConfig {
         ArrayList<String> personalSettingItems = new ArrayList<>(Arrays.asList("显示时间", "显示网速", "换台反转", "跨选分类"));
         ArrayList<String> yumItems = new ArrayList<>();
         ArrayList<String> liveApiHistoryItems = new ArrayList<>();
+        ArrayList<String> videoDecoderTestItems = new ArrayList<>(Arrays.asList("自动（动态策略）", "硬件优先", "软件优先"));
 
         itemsArrayList.add(sourceItems);
         itemsArrayList.add(scaleItems);
@@ -1154,6 +1155,7 @@ public class ApiConfig {
         itemsArrayList.add(personalSettingItems);
         itemsArrayList.add(yumItems);
         itemsArrayList.add(liveApiHistoryItems);
+        itemsArrayList.add(videoDecoderTestItems);
 
         liveSettingGroupList.clear();
         for (int i = 0; i < groupNames.size(); i++) {
