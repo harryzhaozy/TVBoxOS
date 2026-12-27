@@ -8,11 +8,11 @@ on:
 permissions:
   contents: read
 
-# Reuse PR #5's concurrency group so this diagnostic run supersedes
-# the stalled PR build without starting another copy of the old workflow.
+# Share one repository-wide build slot across diagnostic, formal, and PR builds.
+# Keep the running build; GitHub allows only one pending run in this concurrency group.
 concurrency:
-  group: media3-diagnostic-build
-  cancel-in-progress: true
+  group: tvbox-media3-build
+  cancel-in-progress: false
 
 jobs:
   build-python32-debug:
