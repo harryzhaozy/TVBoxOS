@@ -45,8 +45,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import xyz.doikki.videoplayer.exo.ExoMediaPlayer;
 
@@ -65,8 +67,10 @@ public class ExoPlayer extends ExoMediaPlayer {
     private volatile Boolean videoDecoderHardwareAccelerated;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
-    private boolean softDecodeAudioFallback;
-    private boolean softDecodeVideoFallback;
+    // Track decoder fallbacks per MIME type and per current media source. A failure on
+    // one AAC/LATM stream must not force software decoding for every later channel.
+    private final Set<String> softDecodeAudioMimeTypes = new HashSet<>();
+    private final Set<String> softDecodeVideoMimeTypes = new HashSet<>();
     private Surface videoSurface;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
@@ -317,6 +321,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         resetLiveVideoRecovery();
         liveVideoFirstFrameRendered = false;
+        softDecodeAudioMimeTypes.clear();
+        softDecodeVideoMimeTypes.clear();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
         super.setDataSource(path, headers);
@@ -333,16 +339,19 @@ public class ExoPlayer extends ExoMediaPlayer {
         MediaCodecRenderer.DecoderInitializationException decoderError =
                 findDecoderInitializationException(error);
         String mimeType = decoderError == null ? null : decoderError.mimeType;
-        boolean audioFailed = mimeType != null && MimeTypes.isAudio(mimeType);
-        boolean videoFailed = mimeType != null && MimeTypes.isVideo(mimeType);
+        String normalizedMimeType = mimeType == null ? null
+                : mimeType.toLowerCase(java.util.Locale.US);
+        boolean audioFailed = normalizedMimeType != null && MimeTypes.isAudio(normalizedMimeType)
+                && !softDecodeAudioMimeTypes.contains(normalizedMimeType);
+        boolean videoFailed = normalizedMimeType != null && MimeTypes.isVideo(normalizedMimeType)
+                && !softDecodeVideoMimeTypes.contains(normalizedMimeType);
 
-        if ((audioFailed && !softDecodeAudioFallback)
-                || (videoFailed && !softDecodeVideoFallback)) {
-            if (audioFailed) softDecodeAudioFallback = true;
-            if (videoFailed) softDecodeVideoFallback = true;
-            LOG.i("echo-exo-decoder-soft-fallback mime=" + mimeType
+        if (audioFailed || videoFailed) {
+            if (audioFailed) softDecodeAudioMimeTypes.add(normalizedMimeType);
+            if (videoFailed) softDecodeVideoMimeTypes.add(normalizedMimeType);
+            LOG.i("echo-exo-decoder-soft-fallback mime=" + normalizedMimeType
                     + ", audio=" + audioFailed + ", video=" + videoFailed
-                    + ", ffmpeg=" + (softDecodeAudioFallback ? "preferred" : "unchanged"));
+                    + ", ffmpeg=" + (!softDecodeAudioMimeTypes.isEmpty() ? "preferred" : "unchanged"));
             try {
                 rebuildPlayerForDecoderFallback();
                 return;
@@ -383,7 +392,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         resetLiveVideoRecovery();
         bufferingHandler = null;
-        setRenderersFactory(buildRenderersFactory(mAppContext, activeLivePlayback, softDecodeAudioFallback));
+        setRenderersFactory(buildRenderersFactory(mAppContext, activeLivePlayback,
+                !softDecodeAudioMimeTypes.isEmpty()));
 
         // Call the base release directly so the public decoder listener survives this
         // one-time fallback rebuild.
@@ -655,8 +665,12 @@ public class ExoPlayer extends ExoMediaPlayer {
             @Override
             public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
                     throws MediaCodecUtil.DecoderQueryException {
-                boolean preferSoftware = (softDecodeAudioFallback && MimeTypes.isAudio(mimeType))
-                        || (softDecodeVideoFallback && MimeTypes.isVideo(mimeType));
+                String normalizedMimeType = mimeType == null ? ""
+                        : mimeType.toLowerCase(java.util.Locale.US);
+                boolean preferSoftware = (MimeTypes.isAudio(normalizedMimeType)
+                        && softDecodeAudioMimeTypes.contains(normalizedMimeType))
+                        || (MimeTypes.isVideo(normalizedMimeType)
+                        && softDecodeVideoMimeTypes.contains(normalizedMimeType));
                 List<MediaCodecInfo> decoders = (preferSoftware
                         ? MediaCodecSelector.PREFER_SOFTWARE
                         : MediaCodecSelector.DEFAULT).getDecoderInfos(mimeType, secure, tunneling);
