@@ -23,6 +23,8 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
+import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.RenderersFactory;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.DecoderCounters;
@@ -86,6 +88,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private long bufferingPosition;
     private long bufferingBufferedPosition;
 
+    private static final long LIVE_VIDEO_STARTUP_TIMEOUT_MS = 12_000;
     private static final long LIVE_VIDEO_STALL_TIMEOUT_MS = 5_000;
     private static final long LIVE_VIDEO_STALL_CHECK_INTERVAL_MS = 1_000;
     private static final long LIVE_BUFFERING_RECOVERY_TIMEOUT_MS = 8_000;
@@ -93,6 +96,15 @@ public class ExoPlayer extends ExoMediaPlayer {
     private boolean liveVideoFirstFrameRendered;
     private int liveVideoRenderedBufferCount = -1;
     private long liveVideoLastRenderedAt;
+    private final Runnable liveVideoStartupTimeout = new Runnable() {
+        @Override
+        public void run() {
+            if (!shouldCheckLiveVideoStartup()) return;
+            LOG.i("echo-exo-live-video-startup-timeout format=" + mInternalPlayer.getVideoFormat()
+                    + ", state=" + mInternalPlayer.getPlaybackState());
+            recoverLivePlaybackOnce();
+        }
+    };
     private final Runnable liveVideoStallCheck = new Runnable() {
         @Override
         public void run() {
@@ -208,6 +220,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                     androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
                 videoInputFormat = format;
                 videoDecoderMimeType = format == null ? null : format.sampleMimeType;
+                scheduleLiveVideoStartupTimeout();
                 String reuseResult = decoderReuseEvaluation == null
                         ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
                 int reuseDiscardReasons = decoderReuseEvaluation == null
@@ -290,6 +303,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                     logBufferingDecoders("start");
                 }
                 scheduleBufferingCheck();
+                scheduleLiveVideoStartupTimeout();
                 scheduleLiveVideoStallCheck();
                 scheduleLiveBufferingRecovery();
             }
@@ -297,6 +311,7 @@ public class ExoPlayer extends ExoMediaPlayer {
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStartupTimeout();
                 scheduleLiveVideoStallCheck();
                 scheduleLiveBufferingRecovery();
             }
@@ -304,6 +319,7 @@ public class ExoPlayer extends ExoMediaPlayer {
             @Override
             public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
                 scheduleBufferingCheck();
+                scheduleLiveVideoStartupTimeout();
                 scheduleLiveVideoStallCheck();
                 scheduleLiveBufferingRecovery();
             }
@@ -430,6 +446,12 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void onRenderedFirstFrame() {
         liveVideoFirstFrameRendered = true;
+        if (bufferingHandler != null) {
+            bufferingHandler.removeCallbacks(liveVideoStartupTimeout);
+        }
+        resetLiveVideoStallSample();
+        scheduleLiveVideoStallCheck();
+        scheduleLiveBufferingRecovery();
         super.onRenderedFirstFrame();
     }
 
@@ -552,8 +574,29 @@ public class ExoPlayer extends ExoMediaPlayer {
                 || lowerName.startsWith("c2.ffmpeg.");
     }
 
+    private boolean shouldCheckLiveVideoStartup() {
+        if (!activeLivePlayback || liveVideoFirstFrameRendered || liveVideoRecoveryAttempted
+                || mInternalPlayer == null || mMediaSource == null
+                || !mInternalPlayer.getPlayWhenReady()
+                || mInternalPlayer.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                || mInternalPlayer.getVideoFormat() == null) {
+            return false;
+        }
+        int state = mInternalPlayer.getPlaybackState();
+        return state == Player.STATE_BUFFERING || state == Player.STATE_READY;
+    }
+
+    private void scheduleLiveVideoStartupTimeout() {
+        if (bufferingHandler == null) return;
+        bufferingHandler.removeCallbacks(liveVideoStartupTimeout);
+        if (shouldCheckLiveVideoStartup()) {
+            bufferingHandler.postDelayed(liveVideoStartupTimeout, LIVE_VIDEO_STARTUP_TIMEOUT_MS);
+        }
+    }
+
     private boolean shouldCheckLiveVideoOutput() {
-        return activeLivePlayback && mInternalPlayer != null && mMediaSource != null
+        return activeLivePlayback && liveVideoFirstFrameRendered
+                && mInternalPlayer != null && mMediaSource != null
                 && mInternalPlayer.getPlaybackState() == Player.STATE_READY
                 && mInternalPlayer.getPlayWhenReady()
                 && mInternalPlayer.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
@@ -581,7 +624,11 @@ public class ExoPlayer extends ExoMediaPlayer {
             return;
         }
         liveVideoRecoveryAttempted = true;
-        bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        if (bufferingHandler != null) {
+            bufferingHandler.removeCallbacks(liveVideoStartupTimeout);
+            bufferingHandler.removeCallbacks(liveVideoStallCheck);
+            bufferingHandler.removeCallbacks(liveBufferingRecovery);
+        }
         // Re-enter the current live window once; never seek to a stale live position.
         mInternalPlayer.setMediaSource(mMediaSource, C.TIME_UNSET);
         mInternalPlayer.prepare();
@@ -605,6 +652,7 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     private void resetLiveVideoRecovery() {
         if (bufferingHandler != null) {
+            bufferingHandler.removeCallbacks(liveVideoStartupTimeout);
             bufferingHandler.removeCallbacks(liveVideoStallCheck);
             bufferingHandler.removeCallbacks(liveBufferingRecovery);
         }
@@ -669,11 +717,11 @@ public class ExoPlayer extends ExoMediaPlayer {
             public long getDelayUs() {
                 return internalSubtitleDelayUs;
             }
-        })
+        }, preferSoftwareAudio)
                 .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(preferSoftwareAudio
-                        ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+                // Keep video extension renderers at normal priority. Audio fallback priority
+                // is applied only in buildAudioRenderers(), not globally to video renderers.
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         // Follow MyTV: use normal platform selection first. Only after a decoder
         // initialization failure do we prefer software for that specific track type.
         factory.setMediaCodecSelector(new MediaCodecSelector() {
@@ -1013,10 +1061,26 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     private static final class SubtitleOffsetRenderersFactory extends DefaultRenderersFactory {
         private final SubtitleDelayProvider subtitleDelayProvider;
+        private final boolean preferSoftwareAudio;
 
-        SubtitleOffsetRenderersFactory(Context context, SubtitleDelayProvider subtitleDelayProvider) {
+        SubtitleOffsetRenderersFactory(Context context, SubtitleDelayProvider subtitleDelayProvider,
+                                       boolean preferSoftwareAudio) {
             super(context);
             this.subtitleDelayProvider = subtitleDelayProvider;
+            this.preferSoftwareAudio = preferSoftwareAudio;
+        }
+
+        @Override
+        protected void buildAudioRenderers(Context context, int extensionRendererMode,
+                                           MediaCodecSelector mediaCodecSelector,
+                                           boolean enableDecoderFallback, AudioSink audioSink,
+                                           Handler eventHandler, AudioRendererEventListener eventListener,
+                                           ArrayList<Renderer> out) {
+            int audioExtensionMode = preferSoftwareAudio
+                    ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    : extensionRendererMode;
+            super.buildAudioRenderers(context, audioExtensionMode, mediaCodecSelector,
+                    enableDecoderFallback, audioSink, eventHandler, eventListener, out);
         }
 
         @Override
