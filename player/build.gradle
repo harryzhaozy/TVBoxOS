@@ -44,7 +44,7 @@ dependencies {
     implementation "com.squareup.okhttp3:okhttp:3.12.11"
     def media3Version = "1.11.1"
     api "androidx.media3:media3-exoplayer:${media3Version}"
-    // Jellyfin FFmpeg extension built against Media3 1.11.1.
+    // Jellyfin FFmpeg 1.9.0+1 is published with Media3 1.9.0 transitive dependencies.
     api "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
     api "androidx.media3:media3-database:${media3Version}"
     api "androidx.media3:media3-datasource:${media3Version}"
