@@ -47,6 +47,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 import xyz.doikki.videoplayer.exo.ExoMediaPlayer;
 
@@ -59,6 +60,12 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
     private static final long RECOVERY_SUCCESS_PROGRESS_MS = 5_000;
     private static AudioTrackMemory memory;
+    private static final String SURFACE_RECREATE_COMPAT_KEY = "videoPlayerSurfaceRecreateCompat";
+
+    /** Allows settings UI to override the device-detected Surface recreation workaround. */
+    public static void setSurfaceRecreateCompatEnabled(boolean enabled) {
+        Hawk.put(SURFACE_RECREATE_COMPAT_KEY, enabled);
+    }
     private volatile String videoDecoderName;
     private volatile String videoDecoderMimeType;
     private volatile Format videoInputFormat;
@@ -171,10 +178,17 @@ public class ExoPlayer extends ExoMediaPlayer {
             // Match MyTV's live track-selection defaults: don't impose a 1080p cap
             // and select the highest supported rendition when a source exposes variants.
             DefaultTrackSelector liveTrackSelector = new DefaultTrackSelector(context);
-            liveTrackSelector.setParameters(liveTrackSelector.buildUponParameters()
+            DefaultTrackSelector.Parameters.Builder liveParameters = liveTrackSelector.buildUponParameters()
                     .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
-                    .setForceHighestSupportedBitrate(true)
-                    .build());
+                    .setForceHighestSupportedBitrate(true);
+            Locale systemLocale = Locale.getDefault();
+            if (systemLocale != null && !systemLocale.getLanguage().isEmpty()) {
+                String systemLanguage = systemLocale.toLanguageTag();
+                liveParameters.setPreferredAudioLanguages(systemLanguage);
+                liveParameters.setPreferredTextLanguages(systemLanguage);
+            }
+            liveParameters.setSelectUndeterminedTextLanguage(true);
+            liveTrackSelector.setParameters(liveParameters.build());
             setTrackSelector(liveTrackSelector);
         }
         memory = AudioTrackMemory.getInstance(context);
@@ -383,6 +397,17 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         resetLiveVideoRecovery();
         bufferingHandler = null;
+
+        // A released MediaSource should not be carried into a newly-created player.
+        // Recreate it from the original URL/headers, preserving an HLS retry if one was used.
+        if (currentPlayPath != null) {
+            boolean wasHlsSource = mMediaSource.getClass().getName().toLowerCase(Locale.US).contains("hls");
+            mMediaSource = wasHlsSource
+                    ? mMediaSourceHelper.getHlsMediaSource(currentPlayPath, currentHeaders)
+                    : mMediaSourceHelper.getMediaSource(currentPlayPath, currentHeaders);
+            LOG.i("echo-exo-fallback-source-recreated hls=" + wasHlsSource
+                    + ", source=" + mMediaSource.getClass().getSimpleName());
+        }
         setRenderersFactory(buildRenderersFactory(mAppContext, activeLivePlayback, softDecodeAudioFallback));
 
         // Call the base release directly so the public decoder listener survives this
@@ -1096,11 +1121,20 @@ public class ExoPlayer extends ExoMediaPlayer {
                     || lowerName.startsWith("c2.amlogic.")
                     || lowerName.startsWith("omx.nvt.")
                     || lowerName.startsWith("c2.nvt.");
-            if (affectedDevice || affectedCodec) {
-                LOG.i("echo-exo-surface-recreate-compat manufacturer=" + manufacturer
-                        + ", codec=" + name);
+            boolean deviceDefault = affectedDevice || affectedCodec;
+            boolean recreateCompat = deviceDefault;
+            try {
+                recreateCompat = Hawk.get(SURFACE_RECREATE_COMPAT_KEY, deviceDefault);
+            } catch (RuntimeException ignored) {
+                // Keep the device-derived default if persistent settings are unavailable.
             }
-            return affectedDevice || affectedCodec || super.codecNeedsSetOutputSurfaceWorkaround(name);
+            if (recreateCompat) {
+                LOG.i("echo-exo-surface-recreate-compat manufacturer=" + manufacturer
+                        + ", codec=" + name + ", source=" + (deviceDefault ? "device-default" : "user-enabled"));
+            }
+            // Preserve Media3's built-in device workarounds even when the app-specific
+            // compatibility preference is disabled.
+            return recreateCompat || super.codecNeedsSetOutputSurfaceWorkaround(name);
         }
     }
 
