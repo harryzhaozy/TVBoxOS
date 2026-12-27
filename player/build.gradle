@@ -44,8 +44,14 @@ dependencies {
     implementation "com.squareup.okhttp3:okhttp:3.12.11"
     def media3Version = "1.11.1"
     api "androidx.media3:media3-exoplayer:${media3Version}"
-    // Jellyfin FFmpeg 1.9.0+1 is published with Media3 1.9.0 transitive dependencies.
-    api "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
+    api "androidx.media3:media3-decoder:${media3Version}"
+    // Keep Jellyfin's FFmpeg native decoder set (including AAC and MPEG audio) while
+    // resolving its Media3 Java API dependencies to the app's single 1.11.1 version.
+    // The published AAR's POM requests 1.9.0, so exclude those older transitive modules.
+    api("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1") {
+        exclude group: "androidx.media3", module: "media3-decoder"
+        exclude group: "androidx.media3", module: "media3-exoplayer"
+    }
     api "androidx.media3:media3-database:${media3Version}"
     api "androidx.media3:media3-datasource:${media3Version}"
     api "androidx.media3:media3-ui:${media3Version}"
