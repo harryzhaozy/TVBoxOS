@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# Share one repository-wide build slot across diagnostic, formal, and PR builds.
+# Keep the running build; GitHub allows only one pending run in this concurrency group.
 concurrency:
-  group: media3-formal-release
+  group: tvbox-media3-build
   cancel-in-progress: false
 
 jobs:
