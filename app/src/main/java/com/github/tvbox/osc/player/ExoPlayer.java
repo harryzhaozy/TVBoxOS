@@ -648,9 +648,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 .setEnableDecoderFallback(true)
                 .setExtensionRendererMode(preferSoftwareAudio
                         ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                        : (isLivePlayback
-                                ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
-                                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON));
+                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         // Follow MyTV: use normal platform selection first. Only after a decoder
         // initialization failure do we prefer software for that specific track type.
         factory.setMediaCodecSelector(new MediaCodecSelector() {
@@ -673,13 +671,8 @@ public class ExoPlayer extends ExoMediaPlayer {
                 return decoders;
             }
         });
-        try {
-            Method method = DefaultRenderersFactory.class.getMethod("forceDisableMediaCodecAsynchronousQueueing");
-            method.invoke(factory);
-            LOG.i("echo-exo-disable-async-codec-queue");
-        } catch (Throwable th) {
-            LOG.i("echo-exo-disable-async-codec-queue-skip:" + th.getClass().getSimpleName());
-        }
+        // Keep Media3's default asynchronous MediaCodec queueing, as MyTV does.
+        // Do not globally disable it: throughput varies across TV SoCs and codec vendors.
         return factory;
     }
 
