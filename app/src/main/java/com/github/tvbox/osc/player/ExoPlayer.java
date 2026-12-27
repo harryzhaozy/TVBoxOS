@@ -3,6 +3,8 @@ package com.github.tvbox.osc.player;
 import android.content.Context;
 import android.graphics.Point;
 import android.os.Handler;
+import android.os.Build;
+import android.view.Surface;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Pair;
@@ -24,6 +26,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.exoplayer.RenderersFactory;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
@@ -62,6 +65,9 @@ public class ExoPlayer extends ExoMediaPlayer {
     private volatile Boolean videoDecoderHardwareAccelerated;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
+    private boolean softDecodeAudioFallback;
+    private boolean softDecodeVideoFallback;
+    private Surface videoSurface;
     private volatile long internalSubtitleDelayUs;
     private OnCuesListener onCuesListener;
     private boolean defaultSubtitleTrackSelected;
@@ -160,7 +166,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                 isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                 DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
         setLoadControl(loadControlBuilder.build());
-        setRenderersFactory(buildRenderersFactory(context, isLivePlayback));
+        setRenderersFactory(buildRenderersFactory(context, isLivePlayback, false));
         if (isLivePlayback) {
             // Match MyTV's live track-selection defaults: don't impose a 1080p cap
             // and select the highest supported rendition when a source exposes variants.
@@ -314,6 +320,86 @@ public class ExoPlayer extends ExoMediaPlayer {
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
         super.setDataSource(path, headers);
+    }
+
+    @Override
+    public void setSurface(Surface surface) {
+        videoSurface = surface;
+        super.setSurface(surface);
+    }
+
+    @Override
+    public void onPlayerError(PlaybackException error) {
+        MediaCodecRenderer.DecoderInitializationException decoderError =
+                findDecoderInitializationException(error);
+        String mimeType = decoderError == null ? null : decoderError.mimeType;
+        boolean audioFailed = mimeType != null && MimeTypes.isAudio(mimeType);
+        boolean videoFailed = mimeType != null && MimeTypes.isVideo(mimeType);
+
+        if ((audioFailed && !softDecodeAudioFallback)
+                || (videoFailed && !softDecodeVideoFallback)) {
+            if (audioFailed) softDecodeAudioFallback = true;
+            if (videoFailed) softDecodeVideoFallback = true;
+            LOG.i("echo-exo-decoder-soft-fallback mime=" + mimeType
+                    + ", audio=" + audioFailed + ", video=" + videoFailed
+                    + ", ffmpeg=" + (softDecodeAudioFallback ? "preferred" : "unchanged"));
+            try {
+                rebuildPlayerForDecoderFallback();
+                return;
+            } catch (RuntimeException rebuildError) {
+                LOG.i("echo-exo-decoder-soft-fallback-rebuild-failed:"
+                        + rebuildError.getClass().getSimpleName());
+            }
+        }
+        super.onPlayerError(error);
+    }
+
+    @Nullable
+    private MediaCodecRenderer.DecoderInitializationException findDecoderInitializationException(
+            Throwable error) {
+        Throwable cause = error;
+        while (cause != null) {
+            if (cause instanceof MediaCodecRenderer.DecoderInitializationException) {
+                return (MediaCodecRenderer.DecoderInitializationException) cause;
+            }
+            cause = cause.getCause();
+        }
+        return null;
+    }
+
+    /**
+     * Rebuild only after a decoder initialization failure. The normal channel-switch path
+     * continues to reuse the same player, renderer instances and Surface.
+     */
+    private void rebuildPlayerForDecoderFallback() {
+        if (mInternalPlayer == null || mMediaSource == null) {
+            throw new IllegalStateException("player or media source unavailable");
+        }
+        final boolean playWhenReady = mInternalPlayer.getPlayWhenReady();
+        final float volume = mInternalPlayer.getVolume();
+        final int repeatMode = mInternalPlayer.getRepeatMode();
+        final float speed = getSpeed();
+
+        resetBufferingRecovery();
+        resetLiveVideoRecovery();
+        bufferingHandler = null;
+        setRenderersFactory(buildRenderersFactory(mAppContext, activeLivePlayback, softDecodeAudioFallback));
+
+        // Call the base release directly so the public decoder listener survives this
+        // one-time fallback rebuild.
+        super.release();
+        initPlayer();
+        if (mInternalPlayer == null) {
+            throw new IllegalStateException("player recreation failed");
+        }
+        mInternalPlayer.setVolume(volume);
+        mInternalPlayer.setRepeatMode(repeatMode);
+        if (speed != 1f) setSpeed(speed);
+        if (videoSurface != null && videoSurface.isValid()) {
+            setSurface(videoSurface);
+        }
+        prepareAsync();
+        mInternalPlayer.setPlayWhenReady(playWhenReady);
     }
 
     @Override
@@ -551,7 +637,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         return names.length() == 0 ? "none" : names.toString();
     }
 
-    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback) {
+    private RenderersFactory buildRenderersFactory(Context context, boolean isLivePlayback,
+                                                   boolean preferSoftwareAudio) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
@@ -559,51 +646,33 @@ public class ExoPlayer extends ExoMediaPlayer {
             }
         })
                 .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(isLivePlayback
-                        ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
-                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
-        if (isLivePlayback) {
-            // Restrict live AAC/LATM and MPEG audio to the requested Google software decoders.
-            // ExoPlayer's MPEG audio extractor commonly reports Layer II as audio/mpeg.
-            // Disable extension renderers for live playback to prevent an FFmpeg audio fallback.
-            factory.setMediaCodecSelector(new MediaCodecSelector() {
-                @Override
-                public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
-                        throws MediaCodecUtil.DecoderQueryException {
-                    String requiredDecoder = null;
-                    if (MimeTypes.AUDIO_AAC.equalsIgnoreCase(mimeType)
-                            || "audio/mp4a-latm".equalsIgnoreCase(mimeType)
-                            || "audio/aac-latm".equalsIgnoreCase(mimeType)) {
-                        requiredDecoder = "OMX.google.aac.decoder";
-                    } else if ("audio/mpeg".equalsIgnoreCase(mimeType)
-                            || "audio/mpeg-l2".equalsIgnoreCase(mimeType)) {
-                        requiredDecoder = "OMX.google.mp2.decoder";
-                    }
-                    if (requiredDecoder == null) {
-                        List<MediaCodecInfo> available =
-                                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
-                        // Match MyTV's Media3 approach: leave video decoder selection to
-                        // Media3/Android. Keep the explicit live audio decoder overrides above.
-                        return available;
-                    }
-
-                    List<MediaCodecInfo> available =
-                            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling);
-                    List<MediaCodecInfo> selected = new ArrayList<>();
-                    for (MediaCodecInfo decoder : available) {
-                        if (requiredDecoder.equalsIgnoreCase(decoder.name)) {
-                            selected.add(decoder);
-                            break;
-                        }
-                    }
-                    LOG.i("echo-exo-live-audio-decoder-select mime=" + mimeType
-                            + ", required=" + requiredDecoder
-                            + ", available=" + getDecoderNames(available)
-                            + ", selected=" + (selected.isEmpty() ? "MISSING" : selected.get(0).name));
-                    return selected;
+                .setExtensionRendererMode(preferSoftwareAudio
+                        ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                        : (isLivePlayback
+                                ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON));
+        // Follow MyTV: use normal platform selection first. Only after a decoder
+        // initialization failure do we prefer software for that specific track type.
+        factory.setMediaCodecSelector(new MediaCodecSelector() {
+            @Override
+            public List<MediaCodecInfo> getDecoderInfos(String mimeType, boolean secure, boolean tunneling)
+                    throws MediaCodecUtil.DecoderQueryException {
+                boolean preferSoftware = (softDecodeAudioFallback && MimeTypes.isAudio(mimeType))
+                        || (softDecodeVideoFallback && MimeTypes.isVideo(mimeType));
+                List<MediaCodecInfo> decoders = (preferSoftware
+                        ? MediaCodecSelector.PREFER_SOFTWARE
+                        : MediaCodecSelector.DEFAULT).getDecoderInfos(mimeType, secure, tunneling);
+                if (preferSoftware || "audio/mp4a-latm".equalsIgnoreCase(mimeType)
+                        || "audio/aac-latm".equalsIgnoreCase(mimeType)
+                        || "audio/mpeg".equalsIgnoreCase(mimeType)
+                        || "audio/mpeg-l2".equalsIgnoreCase(mimeType)) {
+                    LOG.i("echo-exo-decoder-select mime=" + mimeType
+                            + ", policy=" + (preferSoftware ? "prefer-software" : "device-default")
+                            + ", available=" + getDecoderNames(decoders));
                 }
-            });
-        }
+                return decoders;
+            }
+        });
         try {
             Method method = DefaultRenderersFactory.class.getMethod("forceDisableMediaCodecAsynchronousQueueing");
             method.invoke(factory);
@@ -1023,6 +1092,22 @@ public class ExoPlayer extends ExoMediaPlayer {
                 }
             }
             return null;
+        }
+
+        @Override
+        protected boolean codecNeedsSetOutputSurfaceWorkaround(String name) {
+            String manufacturer = Build.MANUFACTURER;
+            boolean affectedDevice = manufacturer != null && manufacturer.equalsIgnoreCase("TPV");
+            String lowerName = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+            boolean affectedCodec = lowerName.startsWith("omx.amlogic.")
+                    || lowerName.startsWith("c2.amlogic.")
+                    || lowerName.startsWith("omx.nvt.")
+                    || lowerName.startsWith("c2.nvt.");
+            if (affectedDevice || affectedCodec) {
+                LOG.i("echo-exo-surface-recreate-compat manufacturer=" + manufacturer
+                        + ", codec=" + name);
+            }
+            return affectedDevice || affectedCodec || super.codecNeedsSetOutputSurfaceWorkaround(name);
         }
     }
 
