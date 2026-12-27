@@ -1,9 +1,11 @@
 apply plugin: 'com.android.application'
 
 android {
-    compileSdkVersion 33
+    namespace 'com.github.tvbox.osc'
+    compileSdkVersion 36
 
     defaultConfig {
+        minSdkVersion 23
         applicationId 'com.github.tvbox.osc.jun'
         targetSdkVersion 28
         versionCode 1
@@ -26,7 +28,7 @@ android {
     productFlavors {
         java {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 23
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -35,7 +37,7 @@ android {
         }
         java32 {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 23
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a'
@@ -44,7 +46,7 @@ android {
         }
         java64 {
             dimension "mode"
-            minSdkVersion 21
+            minSdkVersion 23
             ndk {
                 abiFilters 'arm64-v8a'
             }
@@ -52,7 +54,7 @@ android {
         }
         python {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 23
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -61,7 +63,7 @@ android {
         }
         python32 {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 23
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a'
@@ -70,7 +72,7 @@ android {
         }
         python64 {
             dimension "mode"
-            minSdkVersion 21
+            minSdkVersion 23
             ndk {
                 abiFilters 'arm64-v8a'
             }
@@ -173,7 +175,7 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
     implementation 'me.jessyan:autosize:1.2.1'
-    implementation('com.thoughtworks.xstream:xstream:1.4.15') {
+    implementation('com.thoughtworks.xstream:xstream:1.4.21') {
         exclude group: 'xmlpull', module: 'xmlpull'
     }
     implementation 'org.greenrobot:eventbus:3.2.0'

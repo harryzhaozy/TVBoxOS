@@ -3,14 +3,15 @@ plugins {
 }
 
 android {
-    compileSdkVersion 33
+    namespace 'com.whl.quickjs.android'
+    compileSdkVersion 36
 
     buildFeatures {
         buildConfig false
     }
 
     defaultConfig {
-        minSdkVersion 19
+        minSdkVersion 23
         targetSdkVersion 28
     }
 

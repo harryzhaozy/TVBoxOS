@@ -15,11 +15,11 @@ buildscript {
         maven { url "https://chaquo.com/maven" }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:7.2.2'
+        classpath 'com.android.tools.build:gradle:8.9.1'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
-        classpath "com.chaquo.python:gradle:12.0.1"
+        classpath "com.chaquo.python:gradle:15.0.1"
     }
 }
 
@@ -35,6 +35,24 @@ allprojects {
         maven { url "https://maven.aliyun.com/repository/public" }
         maven { url "https://maven.aliyun.com/repository/releases" }
         gradlePluginPortal()
+    }
+}
+
+// Chaquopy 15.0.1's AGP 8.9 compatibility alias must run after the
+// library's merge task but before the consuming app merges that library's assets.
+gradle.projectsEvaluated {
+    def appProject = project(":app")
+    def pyramidProject = project(":pyramid")
+    appProject.tasks.matching {
+        it.name.startsWith("merge") && it.name.endsWith("Assets")
+    }.configureEach { appMergeTask ->
+        String variantName = appMergeTask.name.substring(
+                "merge".length(), appMergeTask.name.length() - "Assets".length())
+        def pythonAssetsTask = pyramidProject.tasks.findByName(
+                "package${variantName}Assets")
+        if (pythonAssetsTask != null) {
+            appMergeTask.dependsOn(pythonAssetsTask)
+        }
     }
 }
 

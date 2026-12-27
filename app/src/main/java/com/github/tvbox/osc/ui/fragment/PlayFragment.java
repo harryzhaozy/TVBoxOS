@@ -93,7 +93,7 @@ import com.lzy.okgo.model.HttpHeaders;
 import com.lzy.okgo.model.Response;
 import com.obsez.android.lib.filechooser.ChooserDialog;
 import com.orhanobut.hawk.Hawk;
-import com.google.android.exoplayer2.text.Cue;
+import androidx.media3.common.text.Cue;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -1011,13 +1011,13 @@ public class PlayFragment extends BaseLazyFragment {
                         boolean forceExoPlayer = url.startsWith("data:application/dash+xml;base64,")
                                 || url.contains(".mpd") || url.contains("type=mpd");
                         if (url.startsWith("data:application/dash+xml;base64,")) {
-                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2);
+                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2, false);
                             App.getInstance().setDashData(url.split("base64,")[1]);
                             url = ControlManager.get().getAddress(true) + "dash/proxy.mpd";
                         } else if (url.contains(".mpd") || url.contains("type=mpd")) {
-                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2);
+                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2, false);
                         } else {
-                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg);
+                            PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, -1, false);
                         }
                         mController.hidePauseRoot();
                         boolean reusePlayer = !forceExoPlayer && mVideoView.getMediaPlayer() != null;

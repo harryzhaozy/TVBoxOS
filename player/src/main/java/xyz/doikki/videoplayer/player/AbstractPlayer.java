@@ -45,6 +45,11 @@ public abstract class AbstractPlayer {
      */
     public abstract void initPlayer();
 
+    /** Configure whether the next data source is a live stream. */
+    public void setLiveStream(boolean liveStream) {
+        // Default players do not need live-specific buffering configuration.
+    }
+
     /**
      * 设置播放地址
      *
@@ -199,6 +204,10 @@ public abstract class AbstractPlayer {
         void onPrepared();
 
         void onVideoSizeChanged(int width, int height);
+
+        /** Called after the video renderer has output its first frame. */
+        default void onRenderedFirstFrame() {
+        }
 
     }
 

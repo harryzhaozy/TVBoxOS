@@ -30,9 +30,19 @@ import xyz.doikki.videoplayer.render.TextureRenderViewFactory;
 
 public class PlayerHelper {
     public static void updateCfg(VideoView videoView, JSONObject playerCfg) {
-        updateCfg(videoView,playerCfg,-1);
+        updateCfg(videoView, playerCfg, -1, Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
     }
-    public static void updateCfg(VideoView videoView, JSONObject playerCfg,int forcePlayerType) {
+
+    public static void updateCfg(VideoView videoView, JSONObject playerCfg, int forcePlayerType) {
+        updateCfg(videoView, playerCfg, forcePlayerType, Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
+    }
+
+    /**
+     * Configure the in-app player with an explicit playback mode.
+     * VOD callers must pass false so a stale live-screen flag cannot enable
+     * live buffering/recovery behavior for on-demand playback.
+     */
+    public static void updateCfg(VideoView videoView, JSONObject playerCfg, int forcePlayerType, boolean isLivePlayback) {
         int playerType = Hawk.get(HawkConfig.PLAY_TYPE, 2);
         int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
         String ijkCode = Hawk.get(HawkConfig.IJK_CODEC, "硬解码");
@@ -70,7 +80,7 @@ public class PlayerHelper {
                 th.printStackTrace();
             }
         } else if (playerType == 2) {
-            playerFactory = ExoMediaPlayerFactory.create(Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
+            playerFactory = ExoMediaPlayerFactory.create(isLivePlayback);
         } else {
             playerFactory = ExoMediaPlayerFactory.create(Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
         }

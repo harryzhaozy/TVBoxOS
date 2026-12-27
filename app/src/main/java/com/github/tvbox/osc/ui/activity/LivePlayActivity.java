@@ -9,7 +9,7 @@ import android.animation.IntEvaluator;
 import android.animation.ObjectAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.CountDownTimer;
 import android.os.Handler;
@@ -115,6 +115,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
+import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
+import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
 
 /**
  * @author pj567
@@ -124,8 +126,7 @@ import xyz.doikki.videoplayer.player.VideoView;
 public class LivePlayActivity extends BaseActivity {
     public static Context context;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
-    private View switchChannelSnapshotOverlay;
-    private ImageView switchChannelSnapshotImage;
+    private LiveController liveController;
     private TextView tvChannelInfo;
     private TextView tvTime;
     private TextView tvNetSpeed;
@@ -263,8 +264,6 @@ public class LivePlayActivity extends BaseActivity {
 
         setLoadSir(findViewById(R.id.live_root));
         mVideoView = findViewById(R.id.mVideoView);
-        switchChannelSnapshotOverlay = findViewById(R.id.switchChannelSnapshotOverlay);
-        switchChannelSnapshotImage = findViewById(R.id.switchChannelSnapshotImage);
 
         tvLeftChannelListLayout = findViewById(R.id.tvLeftChannnelListLayout);
         mChannelGroupView = findViewById(R.id.mGroupGridView);
@@ -1349,7 +1348,6 @@ public class LivePlayActivity extends BaseActivity {
     protected void onDestroy() {
         super.onDestroy();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
-        hideSwitchChannelSnapshot();
         if (mVideoView != null) {
             mVideoView.release();
             mVideoView = null;
@@ -1764,36 +1762,6 @@ public class LivePlayActivity extends BaseActivity {
         return duration > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) duration;
     }
 
-    private void showSwitchChannelSnapshot() {
-        if (switchChannelSnapshotImage != null && mVideoView != null) {
-            Bitmap bitmap = null;
-            try {
-                bitmap = mVideoView.doScreenShot();
-            } catch (Throwable ignored) {
-            }
-            if (bitmap != null) {
-                switchChannelSnapshotImage.setImageBitmap(bitmap);
-                switchChannelSnapshotImage.setVisibility(View.VISIBLE);
-            } else {
-                switchChannelSnapshotImage.setImageBitmap(null);
-                switchChannelSnapshotImage.setVisibility(View.GONE);
-            }
-        }
-        if (switchChannelSnapshotOverlay != null) {
-            switchChannelSnapshotOverlay.setVisibility(View.VISIBLE);
-        }
-    }
-
-    private void hideSwitchChannelSnapshot() {
-        if (switchChannelSnapshotOverlay != null) {
-            switchChannelSnapshotOverlay.setVisibility(View.GONE);
-        }
-        if (switchChannelSnapshotImage != null) {
-            switchChannelSnapshotImage.setImageBitmap(null);
-            switchChannelSnapshotImage.setVisibility(View.GONE);
-        }
-    }
-
     private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {
         if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)
                 || (changeSource && currentLiveChannelItem.getSourceNum() == 1)) {
@@ -1804,7 +1772,6 @@ public class LivePlayActivity extends BaseActivity {
         if (groupChannels == null || groupChannels.isEmpty() || liveChannelIndex < 0 || liveChannelIndex >= groupChannels.size()) {
             return false;
         }
-        boolean showPreviousFrame = currentLiveChannelItem != null && mVideoView != null && mVideoView.isPlaying();
         int previousLivePlayerType = livePlayerManager.getLivePlayerType();
         allowLiveSwitchPlayer = true;
         if (!changeSource) {
@@ -1829,21 +1796,19 @@ public class LivePlayActivity extends BaseActivity {
         backcontroller.setVisibility(View.GONE);
         ll_right_top_huikan.setVisibility(View.GONE);
         if(mVideoView!=null){
-            if(liveChannelHeader()!=null)LOG.i("echo-"+liveChannelHeader().toString());
-            boolean reusePlayer = canReusePlayer(previousLivePlayerType);
-            boolean keepExoFrame = reusePlayer && previousLivePlayerType == 2;
-            if (showPreviousFrame && !keepExoFrame) {
-                showSwitchChannelSnapshot();
-            } else {
-                hideSwitchChannelSnapshot();
-            }
+            Map<String, String> headers = liveChannelHeader();
+            if(headers!=null)LOG.i("echo-"+headers.toString());
             String liveUrl = currentLiveChannelItem.getUrl();
+            boolean reusePlayer = canReusePlayer(previousLivePlayerType);
+            LOG.i("echo-live-switch reusePlayer=" + reusePlayer
+                    + ", previousPlayerType=" + previousLivePlayerType
+                    + ", currentPlayerType=" + livePlayerManager.getLivePlayerType());
             if (reusePlayer) {
-                mVideoView.setUrl(liveUrl, liveChannelHeader());
+                mVideoView.setUrl(liveUrl, headers);
                 mVideoView.replay(true);
             } else {
                 mVideoView.release();
-                mVideoView.setUrl(liveUrl,liveChannelHeader());
+                mVideoView.setUrl(liveUrl, headers);
                 mVideoView.start();
             }
             showResolutionAfterChannelSwitch();
@@ -1852,8 +1817,23 @@ public class LivePlayActivity extends BaseActivity {
         return true;
     }
 
+    /** Configure the single live player with the normal Media3 live-playback settings. */
+    private void configureLiveVideoView(
+            VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> videoView) {
+        if (videoView == null) return;
+        ((VideoView) videoView).setPlayerFactory(ExoMediaPlayerFactory.create(true));
+        videoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
+        videoView.setEnableAudioFocus(true);
+        videoView.setProgressManager(null);
+        videoView.setPlayerBackgroundColor(Color.BLACK);
+        videoView.setScreenScaleType(livePlayerManager.getLivePlayerScale());
+    }
+
     private boolean canReusePlayer(int previousLivePlayerType) {
         int currentLivePlayerType = livePlayerManager.getLivePlayerType();
+        // Keep the ExoPlayer instance for same-engine IPTV channel switches.
+        // ExoMediaPlayer.reset() replaces the MediaSource without stopping/clearing
+        // the live player, matching MyTV and allowing compatible MediaCodec reuse.
         return mVideoView != null
                 && mVideoView.getCurrentPlayState() != VideoView.STATE_IDLE
                 && previousLivePlayerType == currentLivePlayerType;
@@ -2246,7 +2226,11 @@ public class LivePlayActivity extends BaseActivity {
 
 
     private void initVideoView() {
+        // Use a dedicated SurfaceView output for live TV. This avoids the
+        // TextureView composition path and gives MediaCodec a direct surface.
+        mVideoView.setRenderViewFactory(SurfaceRenderViewFactory.create());
         LiveController controller = new LiveController(this);
+        liveController = controller;
         controller.setListener(new LiveController.LiveControlListener() {
             @Override
             public boolean singleTap() {
@@ -2277,7 +2261,6 @@ public class LivePlayActivity extends BaseActivity {
                     case VideoView.STATE_BUFFERED:
                     case VideoView.STATE_PLAYING:
                         // 播放状态：当播放器缓冲完成或正在正常播放时，表明当前源是可用的，
-                        hideSwitchChannelSnapshot();
                         if (resolutionInfoPending) {
                             resolutionInfoRetryCount = 0;
                             mHandler.removeCallbacks(mUpdateResolutionInfoRun);
@@ -2290,7 +2273,6 @@ public class LivePlayActivity extends BaseActivity {
                     case VideoView.STATE_PLAYBACK_COMPLETED:
                         // 错误或播放结束状态：播放器遇到错误或播放完毕时，
                         // 启动自动换源任务，等待3秒后尝试切换至备选源
-                        hideSwitchChannelSnapshot();
                         mHandler.postDelayed(mConnectTimeoutChangeSourceRun, 3500);
                         break;
                     case VideoView.STATE_PREPARING:
@@ -2775,7 +2757,6 @@ public class LivePlayActivity extends BaseActivity {
         channelGroupPasswordConfirmed.clear();
         mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
         mHandler.removeCallbacks(mLoadEpgRun);
-        hideSwitchChannelSnapshot();
         if (tvLeftChannelListLayout != null) tvLeftChannelListLayout.setVisibility(View.INVISIBLE);
         if (tvRightSettingLayout != null) tvRightSettingLayout.setVisibility(View.INVISIBLE);
         if (liveChannelGroupAdapter != null) {
@@ -3048,6 +3029,12 @@ public class LivePlayActivity extends BaseActivity {
         }
 
         livePlayerManager.init(mVideoView);
+        // PLAYER_IS_LIVE is set after initial Activity setup, so explicitly
+        // give the initial Exo live player its live-specific factory here.
+        // Keep the user's IJK selection untouched.
+        if (livePlayerManager.getLivePlayerType() == 2) {
+            configureLiveVideoView(mVideoView);
+        }
         showTime();
         showNetSpeed();
         tvLeftChannelListLayout.setVisibility(View.INVISIBLE);
@@ -3085,6 +3072,8 @@ public class LivePlayActivity extends BaseActivity {
             if (group == null) continue;
             int groupIndex = group.getGroupIndex();
             if (!showChannelOptions && groupIndex >= 0 && groupIndex <= 2) continue;
+            // AVC decoder selection is delegated to Media3; hide the obsolete test group.
+            if (groupIndex == 7) continue;
             visibleGroups.add(group);
         }
         return visibleGroups;
@@ -3092,7 +3081,7 @@ public class LivePlayActivity extends BaseActivity {
 
     private void initLiveSettingGroupList() {
         liveSettingGroupList=ApiConfig.get().getLiveSettingGroupList();
-        if (liveSettingGroupList.size() < 7) return;
+        if (liveSettingGroupList.size() < 8) return;
         liveSettingGroupList.get(3).getLiveSettingItems().get(Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1)).setItemSelected(true);
         liveSettingGroupList.get(4).getLiveSettingItems().get(0).setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_TIME, false));
         liveSettingGroupList.get(4).getLiveSettingItems().get(1).setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_NET_SPEED, false));
@@ -3596,7 +3585,6 @@ public class LivePlayActivity extends BaseActivity {
         ApiConfig.get().getChannelGroupList().clear();
         mHandler.removeCallbacks(mConnectTimeoutChangeSourceRun);
         mHandler.removeCallbacks(mLoadEpgRun);
-        hideSwitchChannelSnapshot();
         if (releasePlayer && mVideoView != null) mVideoView.release();
         showSuccess();
         if (liveChannelGroupAdapter != null) {
