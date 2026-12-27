@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr-debug-build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: tvbox-media3-build
+  cancel-in-progress: false
 
 jobs:
   build-python32-debug:
