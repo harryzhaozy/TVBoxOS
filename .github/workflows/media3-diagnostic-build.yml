@@ -1,9 +1,8 @@
 name: Media3 Diagnostic Build
 
 on:
-  push:
-    branches:
-      - media3-migration
+  workflow_dispatch:
+
 
 permissions:
   contents: read
