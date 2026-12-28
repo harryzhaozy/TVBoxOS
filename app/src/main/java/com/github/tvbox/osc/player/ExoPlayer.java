@@ -184,11 +184,19 @@ public class ExoPlayer extends ExoMediaPlayer {
         // A VOD player must not run live-output stall monitoring.
         activeLivePlayback = isLivePlayback;
         DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
-        loadControlBuilder.setBufferDurationsMs(
-                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                isLivePlayback ? 0 : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        if (isLivePlayback) {
+            // Match MyTV's live LoadControl timing policy:
+            // start/rebuffer immediately, cap prefetch at 30s, and retain no back buffer.
+            // VOD keeps Media3's standard defaults.
+            loadControlBuilder.setBufferDurationsMs(0, 30_000, 0, 0);
+            loadControlBuilder.setBackBuffer(0, false);
+        } else {
+            loadControlBuilder.setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        }
         setLoadControl(loadControlBuilder.build());
         setRenderersFactory(buildRenderersFactory(context, isLivePlayback, false));
         if (isLivePlayback) {
