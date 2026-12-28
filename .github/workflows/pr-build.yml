@@ -97,19 +97,17 @@ jobs:
               { owner: context.repo.owner, repo: context.repo.repo, branch: targetBranch, per_page: 100 }
             );
             const builds = runs
-              .filter(run =>
-                workflowPaths.has(run.path) &&
-                run.head_branch === targetBranch &&
-                (run.status !== "completed" || run.conclusion === "success")
-              )
+              .filter(run => workflowPaths.has(run.path) && run.head_branch === targetBranch)
               .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-            core.info(`Found ${builds.length} successful or active build runs for ${targetBranch}; keeping the newest three.`);
-            for (const run of builds.slice(3)) {
-              if (run.status !== "completed") {
-                core.info(`Keeping active run ${run.id} (${run.status}).`);
-                continue;
-              }
-              core.info(`Deleting historical build run ${run.id}: ${run.name} / ${run.head_sha}`);
+            const previousSuccessful = builds.filter(
+              run => run.status === "completed" && run.conclusion === "success"
+            );
+            const keepIds = new Set(previousSuccessful.slice(0, 2).map(run => run.id));
+            keepIds.add(Number(context.runId));
+            core.info(`Found ${builds.length} build runs for ${targetBranch}; keeping this run and the two newest successful builds.`);
+            for (const run of builds) {
+              if (run.status !== "completed" || keepIds.has(run.id)) continue;
+              core.info(`Deleting historical build run ${run.id}: ${run.name} / ${run.head_sha} (${run.conclusion})`);
               await github.rest.actions.deleteWorkflowRun({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
