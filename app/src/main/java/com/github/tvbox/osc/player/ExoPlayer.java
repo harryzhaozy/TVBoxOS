@@ -1250,24 +1250,6 @@ public class ExoPlayer extends ExoMediaPlayer {
             return new CodecMaxValues(maxWidth, maxHeight, maxInputSize);
         }
 
-        @Override
-        protected MediaFormat getMediaFormat(Format format, String codecMimeType,
-                                             CodecMaxValues codecMaxValues, float codecOperatingRate,
-                                             boolean deviceNeedsNoPostProcessWorkaround,
-                                             int tunnelingAudioSessionId) {
-            MediaFormat mediaFormat = super.getMediaFormat(format, codecMimeType, codecMaxValues,
-                    codecOperatingRate, deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId);
-            if (format.frameRate == Format.NO_VALUE) {
-                String country = Locale.getDefault().getCountry();
-                float fallbackFrameRate = isNtscBroadcastCountry(country) ? 29.97f : 25f;
-                mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, fallbackFrameRate);
-                LOG.i("echo-exo-frame-rate-fallback country="
-                        + (country == null || country.isEmpty() ? "unknown" : country)
-                        + ", fps=" + fallbackFrameRate + ", format=" + format);
-            }
-            return mediaFormat;
-        }
-
         private static String summarizeInitializationData(Format format) {
         if (format == null || format.initializationData == null || format.initializationData.isEmpty()) {
             return "count=0,bytes=0,hash=0";
@@ -1285,23 +1267,6 @@ public class ExoPlayer extends ExoMediaPlayer {
                 + ",bytes=" + totalBytes
                 + ",hash=" + Integer.toHexString(hash);
     }
-
-    private static boolean isNtscBroadcastCountry(String country) {
-            if (country == null) return false;
-            switch (country.toUpperCase(Locale.US)) {
-                case "JP": case "KR": case "PH": case "TW":
-                case "US": case "CA": case "MX":
-                case "BZ": case "CR": case "SV": case "GT": case "HN": case "NI": case "PA":
-                case "AG": case "BS": case "BB": case "CU": case "DM": case "DO": case "GD":
-                case "HT": case "JM": case "KN": case "LC": case "VC": case "TT":
-                case "BR": case "CL": case "PE": case "BO": case "EC": case "VE": case "CO":
-                case "SR": case "GY":
-                case "MH": case "NR": case "PW":
-                    return true;
-                default:
-                    return false;
-            }
-        }
 
         @Nullable
         private static Point findExpandedCodecSize(MediaCodecInfo codecInfo, Format format) {
