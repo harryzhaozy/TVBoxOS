@@ -2,7 +2,6 @@ package com.github.tvbox.osc.player;
 
 import android.content.Context;
 import android.graphics.Point;
-import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.Build;
 import android.view.Surface;
