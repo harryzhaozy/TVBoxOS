@@ -103,22 +103,43 @@ jobs:
               ".github/workflows/media3-diagnostic-build.yml",
               ".github/workflows/pr-build.yml",
             ]);
+
             const runs = await github.paginate(
               github.rest.actions.listWorkflowRunsForRepo,
-              { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 }
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100
+              }
             );
+
             const builds = runs
               .filter(run => workflowPaths.has(run.path))
               .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
             const previousSuccessful = builds.filter(
               run => run.status === "completed" && run.conclusion === "success"
             );
-            const keepIds = new Set(previousSuccessful.slice(0, 2).map(run => run.id));
+
+            const keepIds = new Set(
+              previousSuccessful.slice(0, 2).map(run => run.id)
+            );
+
             keepIds.add(Number(context.runId));
-            core.info(`Found ${builds.length} build runs across all branches; keeping this run and the two newest successful builds.`);
+
+            core.info(
+              `Found ${builds.length} build runs across all branches; keeping this run and the two newest successful builds.`
+            );
+
             for (const run of builds) {
-              if (run.status !== "completed" || keepIds.has(run.id)) continue;
-              core.info(`Deleting historical build run ${run.id}: ${run.name} / ${run.head_sha} (${run.conclusion})`);
+              if (run.status !== "completed" || keepIds.has(run.id)) {
+                continue;
+              }
+
+              core.info(
+                `Deleting historical build run ${run.id}: ${run.name} / ${run.head_sha} (${run.conclusion})`
+              );
+
               await github.rest.actions.deleteWorkflowRun({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
