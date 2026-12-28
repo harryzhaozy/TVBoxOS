@@ -10,9 +10,11 @@ import androidx.media3.common.ParserException;
 import androidx.media3.exoplayer.analytics.PlayerId;
 import androidx.media3.extractor.ExtractorInput;
 import androidx.media3.extractor.ExtractorOutput;
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory;
 import androidx.media3.exoplayer.hls.HlsExtractorFactory;
 import androidx.media3.exoplayer.hls.HlsMediaChunkExtractor;
 import androidx.media3.common.util.TimestampAdjuster;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 
 import java.io.IOException;
 import java.util.List;
@@ -23,12 +25,26 @@ public final class ResyncHlsExtractorFactory implements HlsExtractorFactory {
 
     private static final int MAX_CONSECUTIVE_RESYNC_ERRORS = 16;
 
+    private final HlsExtractorFactory delegateFactory;
+
+    public ResyncHlsExtractorFactory() {
+        this(
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                        | DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+                true);
+    }
+
+    public ResyncHlsExtractorFactory(int tsExtractorFlags, boolean exposeCea608WhenMissingDeclarations) {
+        delegateFactory = new DefaultHlsExtractorFactory(
+                tsExtractorFlags, exposeCea608WhenMissingDeclarations);
+    }
+
     @Override
     public HlsMediaChunkExtractor createExtractor(Uri uri, Format format,
             @Nullable List<Format> muxedCaptionFormats, TimestampAdjuster timestampAdjuster,
             Map<String, List<String>> responseHeaders, ExtractorInput sniffingExtractorInput,
             PlayerId playerId) throws IOException {
-        return new ResyncExtractor(HlsExtractorFactory.DEFAULT.createExtractor(uri, format,
+        return new ResyncExtractor(delegateFactory.createExtractor(uri, format,
                 muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId));
     }
 
