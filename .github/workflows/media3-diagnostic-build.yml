@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 # Share one repository-wide build slot across diagnostic, formal, and PR builds.
 # Keep the running build; GitHub allows only one pending run in this concurrency group.
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   build-python32-debug:
-    name: Diagnostic Python32 Debug (armeabi-v7a, minSdk 19)
+    name: Diagnostic Python32 Debug (armeabi-v7a, minSdk 23)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -85,3 +86,34 @@ jobs:
           path: app/build/outputs/apk/python32/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Keep only the latest three build runs
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const workflowPaths = new Set([
+              ".github/workflows/media3-formal-release.yml",
+              ".github/workflows/media3-diagnostic-build.yml",
+              ".github/workflows/pr-build.yml",
+            ]);
+            const runs = await github.paginate(
+              github.rest.actions.listWorkflowRunsForRepo,
+              { owner: context.repo.owner, repo: context.repo.repo, branch: context.ref_name, per_page: 100 }
+            );
+            const builds = runs
+              .filter(run => workflowPaths.has(run.path) && run.head_branch === context.ref_name)
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            core.info(`Found ${builds.length} build runs for ${context.ref_name}; keeping the newest three.`);
+            for (const run of builds.slice(3)) {
+              if (run.status !== "completed") {
+                core.info(`Keeping active run ${run.id} (${run.status}).`);
+                continue;
+              }
+              core.info(`Deleting historical build run ${run.id}: ${run.name} / ${run.head_sha}`);
+              await github.rest.actions.deleteWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+            }
