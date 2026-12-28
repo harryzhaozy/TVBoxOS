@@ -95,6 +95,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private static final long LIVE_BUFFERING_RECOVERY_TIMEOUT_MS = 8_000;
     private boolean liveVideoRecoveryAttempted;
     private boolean liveVideoFirstFrameRendered;
+    private long liveDataSourceStartRealtimeMs = C.TIME_UNSET;
     private int liveVideoRenderedBufferCount = -1;
     private long liveVideoLastRenderedAt;
     private final Runnable liveVideoStartupTimeout = new Runnable() {
@@ -228,6 +229,8 @@ public class ExoPlayer extends ExoMediaPlayer {
                         ? -1 : decoderReuseEvaluation.discardReasons;
                 LOG.i("echo-exo-video-decoder-reuse result=" + reuseResult
                         + ", discardReasons=" + reuseDiscardReasons
+                        + ", initData=" + summarizeInitializationData(format)
+                        + ", codecs=" + (format == null ? "unknown" : format.codecs)
                         + ", format=" + format);
                 String decoderName = videoDecoderName;
                 if (decoderName != null && videoDecoderMimeType != null) {
@@ -348,8 +351,10 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         resetLiveVideoRecovery();
         liveVideoFirstFrameRendered = false;
+        liveDataSourceStartRealtimeMs = SystemClock.elapsedRealtime();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
+        LOG.i("echo-exo-live-source-start realtimeMs=" + liveDataSourceStartRealtimeMs);
         super.setDataSource(path, headers);
     }
 
@@ -446,6 +451,15 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     @Override
     public void onRenderedFirstFrame() {
+        if (!liveVideoFirstFrameRendered) {
+            long firstFrameRealtimeMs = SystemClock.elapsedRealtime();
+            long elapsedMs = liveDataSourceStartRealtimeMs == C.TIME_UNSET
+                    ? -1 : firstFrameRealtimeMs - liveDataSourceStartRealtimeMs;
+            LOG.i("echo-exo-live-first-frame elapsedMs=" + elapsedMs
+                    + ", realtimeMs=" + firstFrameRealtimeMs
+                    + ", format=" + (videoInputFormat == null ? "unknown" : videoInputFormat));
+            liveDataSourceStartRealtimeMs = C.TIME_UNSET;
+        }
         liveVideoFirstFrameRendered = true;
         if (bufferingHandler != null) {
             bufferingHandler.removeCallbacks(liveVideoStartupTimeout);
@@ -1172,7 +1186,25 @@ public class ExoPlayer extends ExoMediaPlayer {
             return mediaFormat;
         }
 
-        private static boolean isNtscBroadcastCountry(String country) {
+        private static String summarizeInitializationData(Format format) {
+        if (format == null || format.initializationData == null || format.initializationData.isEmpty()) {
+            return "count=0,bytes=0,hash=0";
+        }
+        int hash = 1;
+        int totalBytes = 0;
+        for (byte[] data : format.initializationData) {
+            if (data == null) continue;
+            totalBytes += data.length;
+            for (byte value : data) {
+                hash = 31 * hash + (value & 0xff);
+            }
+        }
+        return "count=" + format.initializationData.size()
+                + ",bytes=" + totalBytes
+                + ",hash=" + Integer.toHexString(hash);
+    }
+
+    private static boolean isNtscBroadcastCountry(String country) {
             if (country == null) return false;
             switch (country.toUpperCase(Locale.US)) {
                 case "JP": case "KR": case "PH": case "TW":
