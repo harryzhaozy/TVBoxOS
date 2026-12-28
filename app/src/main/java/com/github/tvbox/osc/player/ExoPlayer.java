@@ -229,7 +229,7 @@ public class ExoPlayer extends ExoMediaPlayer {
                         ? -1 : decoderReuseEvaluation.discardReasons;
                 LOG.i("echo-exo-video-decoder-reuse result=" + reuseResult
                         + ", discardReasons=" + reuseDiscardReasons
-                        + ", initData=" + summarizeInitializationData(format)
+                        + ", initData=" + ExpandableMediaCodecVideoRenderer.summarizeInitializationData(format)
                         + ", codecs=" + (format == null ? "unknown" : format.codecs)
                         + ", format=" + format);
                 String decoderName = videoDecoderName;
