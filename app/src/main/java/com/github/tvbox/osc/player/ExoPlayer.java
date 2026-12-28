@@ -72,6 +72,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private volatile String videoDecoderName;
     private volatile String videoDecoderMimeType;
     private volatile Format videoInputFormat;
+    private volatile Format audioInputFormat;
     private volatile Boolean videoDecoderHardwareAccelerated;
     private volatile OnVideoDecoderInitializedListener videoDecoderInitializedListener;
     private boolean activeLivePlayback;
@@ -96,6 +97,8 @@ public class ExoPlayer extends ExoMediaPlayer {
     private boolean liveVideoRecoveryAttempted;
     private boolean liveVideoFirstFrameRendered;
     private long liveDataSourceStartRealtimeMs = C.TIME_UNSET;
+    private long liveAudioDataSourceStartRealtimeMs = C.TIME_UNSET;
+    private boolean liveAudioPositionAdvancingLogged;
     private int liveVideoRenderedBufferCount = -1;
     private long liveVideoLastRenderedAt;
     private final Runnable liveVideoStartupTimeout = new Runnable() {
@@ -276,16 +279,42 @@ public class ExoPlayer extends ExoMediaPlayer {
                         ? "unknown" : String.valueOf(decoderReuseEvaluation.result);
                 int reuseDiscardReasons = decoderReuseEvaluation == null
                         ? -1 : decoderReuseEvaluation.discardReasons;
+                Format previousAudioFormat = audioInputFormat;
+                audioInputFormat = format;
                 LOG.i("echo-exo-audio-decoder-reuse result=" + reuseResult
                         + ", discardReasons=" + reuseDiscardReasons
+                        + ", previousFormat=" + previousAudioFormat
                         + ", format=" + format);
             }
 
             @Override
             public void onAudioDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName,
                                                   long initializedTimestampMs, long initializationDurationMs) {
+                long elapsedSinceSourceMs = liveAudioDataSourceStartRealtimeMs == C.TIME_UNSET
+                        ? -1 : SystemClock.elapsedRealtime() - liveAudioDataSourceStartRealtimeMs;
                 LOG.i("echo-exo-audio-decoder-initialized name=" + decoderName
-                        + ", initializationMs=" + initializationDurationMs);
+                        + ", initializationMs=" + initializationDurationMs
+                        + ", elapsedSinceSourceMs=" + elapsedSinceSourceMs);
+            }
+
+            @Override
+            public void onAudioDecoderReleased(AnalyticsListener.EventTime eventTime, String decoderName) {
+                long elapsedSinceSourceMs = liveAudioDataSourceStartRealtimeMs == C.TIME_UNSET
+                        ? -1 : SystemClock.elapsedRealtime() - liveAudioDataSourceStartRealtimeMs;
+                LOG.i("echo-exo-audio-decoder-released name=" + decoderName
+                        + ", elapsedSinceSourceMs=" + elapsedSinceSourceMs);
+            }
+
+            @Override
+            public void onAudioPositionAdvancing(AnalyticsListener.EventTime eventTime,
+                                                 long playoutStartSystemTimeMs) {
+                if (!activeLivePlayback || liveAudioPositionAdvancingLogged) return;
+                liveAudioPositionAdvancingLogged = true;
+                long elapsedSinceSourceMs = liveAudioDataSourceStartRealtimeMs == C.TIME_UNSET
+                        ? -1 : SystemClock.elapsedRealtime() - liveAudioDataSourceStartRealtimeMs;
+                LOG.i("echo-exo-live-audio-start elapsedMs=" + elapsedSinceSourceMs
+                        + ", playoutStartSystemTimeMs=" + playoutStartSystemTimeMs
+                        + ", audioFormat=" + audioInputFormat);
             }
         });
         mInternalPlayer.addListener(new Player.Listener() {
@@ -352,6 +381,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetLiveVideoRecovery();
         liveVideoFirstFrameRendered = false;
         liveDataSourceStartRealtimeMs = SystemClock.elapsedRealtime();
+        liveAudioDataSourceStartRealtimeMs = liveDataSourceStartRealtimeMs;
+        liveAudioPositionAdvancingLogged = false;
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
         LOG.i("echo-exo-live-source-start realtimeMs=" + liveDataSourceStartRealtimeMs);
