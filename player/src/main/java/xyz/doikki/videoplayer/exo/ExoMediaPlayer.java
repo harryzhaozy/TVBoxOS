@@ -64,10 +64,20 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void initPlayer() {
         if (mLoadControl == null) {
-            mLoadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 30_000, 1_000, mIsLiveStream ? 1_000 : 3_000)
-                    .setTargetBufferBytes(32 * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(false)
+            DefaultLoadControl.Builder loadControlBuilder = new DefaultLoadControl.Builder();
+            if (mIsLiveStream) {
+                // Match MyTV's default live startup policy: do not wait for an
+                // additional buffer threshold before starting or resuming playback.
+                // Keep the default byte target and time-priority behavior as well.
+                loadControlBuilder.setBufferDurationsMs(0, 60_000, 0, 0);
+            } else {
+                // Preserve the existing VOD buffering policy.
+                loadControlBuilder
+                        .setBufferDurationsMs(15_000, 30_000, 1_000, 3_000)
+                        .setTargetBufferBytes(32 * 1024 * 1024)
+                        .setPrioritizeTimeOverSizeThresholds(false);
+            }
+            mLoadControl = loadControlBuilder
                     .setBackBuffer(0, false)
                     .build();
         }
