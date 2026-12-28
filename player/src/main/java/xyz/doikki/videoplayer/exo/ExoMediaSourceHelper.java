@@ -89,6 +89,9 @@ public final class ExoMediaSourceHelper {
                 return new DashMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(contentUri));
             case C.TYPE_HLS:
                 return new HlsMediaSource.Factory(factory)
+                        // Match MyTV's default better-detection path: inspect TS samples instead of
+                        // relying on playlist CODECS alone, which IPTV playlists often omit or misreport.
+                        .setAllowChunklessPreparation(false)
                         .setExtractorFactory(new ResyncHlsExtractorFactory())
                         .setLoadErrorHandlingPolicy(new HlsErrorHandlingPolicy())  // 切片快速重试并兼容TS同步异常，保留默认回退
                         .createMediaSource(MediaItem.fromUri(contentUri));
